@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
-import { once } from 'node:events'
+import { once, EventEmitter } from 'node:events'
 import { roundPackage, installer } from '../bridge/install.js'
 import { watchServer } from '../bridge/server.js'
 import { conversation } from '../bridge/conversation.js'
@@ -64,9 +64,11 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
   pair.listen(0, '127.0.0.1')
   await once(pair, 'listening')
   t.after(() => pair.close())
+  const peerSocket = new EventEmitter()
   runInNewContext(read(side, 'app-side.js').toString(), {
     Buffer, setTimeout, clearTimeout, setInterval, clearInterval,
-    console, transferFile: {}, messaging: {}, Logger: { getLogger: () => console },
+    console, messaging: { peerSocket }, Logger: { getLogger: () => ({}) },
+    sideService: { appInfo: JSON.parse(read(side, 'app.json')) }, getApp: () => ({ port2: 21 }),
     settings: { settingsStorage: storage },
     AppSideService(s) { service = s },
     async fetch({ url, ...opts }) {
@@ -74,8 +76,12 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
       return { body: await (await fetch(url, opts)).text() }
     }
   })
+  service.onInit()
+  t.after(() => service.onDestroy())
+  assert.equal(peerSocket.listenerCount('message'), 1)
   const call = req => new Promise((resolve, reject) =>
     service.onRequest(req, (e, data) => e ? reject(e) : resolve(data)))
+  assert.equal((await call({ method: 'ping' })).state, 'pong')
   const first = await call({ method: 'pair', seed: randomBytes(32).toString('hex') })
   assert.equal(first.state, 'pair', first.error)
   assert.equal(first.code, expected)

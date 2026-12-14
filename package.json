@@ -15,7 +15,7 @@
     "prebuild": "npm run prepare-watch",
     "prezeus": "npm run prepare-watch",
     "preproduzione": "npm run prepare-watch",
-    "prepare-watch": "node bridge/host.js && esbuild node_modules/tweetnacl/nacl-fast.js --bundle --platform=browser --format=esm --outfile=watch/shared/nacl.js"
+    "prepare-watch": "node bridge/host.js && esbuild node_modules/tweetnacl/nacl-fast.js --bundle --platform=browser --format=esm --outfile=watch/shared/nacl.js && esbuild node_modules/@zeppos/zml/dist/zml-app.js node_modules/@zeppos/zml/dist/zml-page.js node_modules/@zeppos/zml/dist/zml-side.js --target=es2019 --format=esm --outdir=watch/shared"
   },
   "type": "module",
   "devDependencies": {
@@ -25,7 +25,7 @@
   },
   "dependencies": {
     "@noble/ciphers": "^1.3.0",
-    "@zeppos/zml": "0.0.43",
+    "@zeppos/zml": "0.0.50",
     "qrcode-terminal": "^0.12.0",
     "tweetnacl": "1.0.3"
   },

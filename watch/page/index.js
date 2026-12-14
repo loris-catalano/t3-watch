@@ -1,5 +1,7 @@
+import { setPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, resetPageBrightTime } from '@zos/display'
+import { connectStatus } from '@zos/ble'
 import { encryptKey } from '@zos/crypto'
-import { BasePage } from '@zeppos/zml/base-page'
+import { BasePage } from '../shared/zml-page.js'
 import * as ui from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
 import { paginate } from './pages.js'
@@ -15,11 +17,30 @@ Page(BasePage({
     this.center = Math.floor(getDeviceInfo().width / 2)
     this.widgets = []
     this.epoch = 0
-    this.load({ method: 'latest' })
+    this.closed = false
+    this.startScreen()
+  },
+
+  keepAwake() {
+    try {
+      setPageBrightTime({ brightTime: 60000 })
+      pauseDropWristScreenOff({ duration: 60000 })
+    } catch {}
+  },
+
+  startScreen(note = 'Apri Zepp sul telefono') {
+    this.reset()
+    this.label('T3 WATCH   /   1.2', 42, 252, 38, 22, mint)
+    this.label(note, 86, 324, 76, 22, white, true)
+    this.button('Collega Mac', 174, 310, () => this.load({ method: 'ping' }), true, 0, 72)
+    this.button('Apri chat', 258, 292, () => this.load({ method: 'latest' }))
+    this.button('Prova voce', 332, 224, () => this.keyboard(true, '', true))
+    this.keepAwake()
   },
 
   onDestroy() {
     this.closed = true
+    try { resetDropWristScreenOff(); resetPageBrightTime() } catch {}
     clearTimeout(this.timer)
   },
 
@@ -56,8 +77,8 @@ Page(BasePage({
       () => this.load({ method: 'latest' }))
   },
 
-  keyboard(voice, text = '') {
-    const unavailable = () => this.message('Input', 'Input non disponibile. Prova la tastiera o controlla Zepp.', () => this.home())
+  keyboard(voice, text = '', test = false) {
+    const unavailable = () => test ? this.startScreen('Dettatura non disponibile') : this.message('Input', 'Input non disponibile. Prova la tastiera o controlla Zepp.', () => this.home())
     try {
       const type = voice ? ui.inputType.VOICE : ui.inputType.CHAR
       if (type === undefined) return unavailable()
@@ -68,6 +89,7 @@ Page(BasePage({
           ui.deleteKeyboard()
           const value = typeof result?.data === 'string' ? result.data.trim() : ''
           if (!value) return unavailable()
+          if (test) return this.message('Solo prova', value, () => this.startScreen(), 'Chiudi')
           if (value.length > 1000) {
             return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', () => this.keyboard(false, value), 'Modifica')
           }
@@ -109,6 +131,7 @@ Page(BasePage({
 
   pair() {
     try {
+      if (this.pairSeed) return this.load({ method: 'pair', seed: this.pairSeed })
       // Due blocchi distinti e variabili, cifrati dal modulo hardware dell'orologio.
       const bytes = new Uint8Array(32)
       for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
@@ -118,6 +141,7 @@ Page(BasePage({
       if (secret.length !== 32) throw Error()
       let seed = ''
       for (let i = 0; i < secret.length; i++) seed += ('0' + secret[i].toString(16)).slice(-2)
+      this.pairSeed = seed
       this.load({ method: 'pair', seed })
     } catch {
       this.message('Abbinamento', 'Cifratura non disponibile. Usa il QR manuale in Zepp.', () => this.load({ method: 'latest' }))
@@ -127,6 +151,8 @@ Page(BasePage({
   load(request, poll = false) {
     this.reset()
     const epoch = this.epoch
+    const probe = request.method === 'ping'
+    const pairing = request.method === 'pair'
     const active = () => !this.closed && this.epoch === epoch
     const refresh = () => this.load({ method: 'latest' })
     const fail = reason => {
@@ -134,26 +160,47 @@ Page(BasePage({
       this.reset()
       this.label('T3 Watch', 44, 250, 36, 25, mint)
       this.label(reason, 96, 330, 142, 23, white, true)
-      this.button('Collega Mac', 247, 286, () => this.pair(), true)
+      this.button('Collega Mac', 247, 286, () => this.load({ method: 'ping' }), true)
       this.button('Aggiorna', 327, 222, refresh)
     }
-    this.label('T3  /  WATCH', 80, 260, 38, 22, mint)
-    this.label(poll ? 'T3 sta lavorando…' : request.method === 'ask' ? 'Invio…' : 'Collegamento…',
-      174, 360, 92, 29, white, true)
-    this.timer = setTimeout(() => fail('Verifica Zepp e Bluetooth. Aggiorna per controllare l’esito.'), 15000)
-    this.request(request, { timeout: 12000 }).then(result => {
+    const stage = probe ? '1 / 2   Zepp' : pairing ? '2 / 2   Mac' : 'T3 Watch'
+    const status = probe ? 'Verifica Bluetooth…' : pairing ? 'Zepp risponde. Attendo il Mac…'
+      : poll ? 'T3 sta lavorando…' : request.method === 'ask' ? 'Invio…' : 'Apro la chat…'
+    this.label(stage, 76, 274, 42, 25, mint)
+    this.label(status, 153, 344, 110, 27, white, true)
+    this.button('Menu', 310, 208, () => this.startScreen())
+    if (probe || pairing) this.keepAwake()
+    const timeout = probe ? 6500 : 14000
+    const noReply = probe ? 'Zepp non risponde. Apri Zepp sul POCO e riprova.'
+      : pairing ? 'Zepp collegato. Controlla Wi-Fi e ponte sul Mac.'
+      : 'Nessuna risposta. Controlla Zepp e il Mac, poi aggiorna.'
+    let job
+    try {
+      if (probe && connectStatus() === false) return fail('Bluetooth scollegato. Riconnetti il POCO a Zepp.')
+      this.timer = setTimeout(() => fail(noReply), timeout)
+      job = this.request(request, { timeout: timeout - 1000 })
+    } catch {
+      return fail('Zepp non avviato. Riapri la mini app e riprova.')
+    }
+    job.then(result => {
       if (!active()) return
       clearTimeout(this.timer)
+      if (!result) return fail(noReply)
       if (result.error) return fail(result.error)
+      if (probe) return result.state === 'pong' ? this.pair() : fail('Aggiorna T3 Watch in Zepp.')
       if (result.state === 'pair') {
         this.reset()
+        this.keepAwake()
         this.label('Scrivi sul Mac', 60, 278, 48, 25, mint)
         this.label(result.code.slice(0, 4) + ' ' + result.code.slice(4), 130, 382, 84, 56)
         this.label('Premi Invio nel Terminale, poi tocca Verifica', 219, 324, 76, 22, dim, true)
         this.button('Verifica', 315, 254, () => this.load({ method: 'pair' }), true)
         return
       }
-      if (result.state === 'linked') return refresh()
+      if (result.state === 'linked') {
+        this.pairSeed = null
+        return refresh()
+      }
       this.chat = result
       if (result.state === 'running') {
         this.reset()
@@ -165,6 +212,6 @@ Page(BasePage({
       else if (result.state === 'waiting') this.message('Apri T3 Code', result.text, refresh, 'Aggiorna')
       else if (result.state === 'blocked') this.message('T3 Code', result.text, () => this.home(), 'Chiudi')
       else this.home()
-    }).catch(() => fail('Controlla Bluetooth e Zepp. Aggiorna per verificare l’esito.'))
+    }).catch(() => fail(noReply))
   }
 }))

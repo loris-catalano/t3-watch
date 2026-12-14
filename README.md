@@ -31,7 +31,7 @@ Avvia un solo comando dalla cartella del progetto. Per provare senza dare comand
 | `npm run remoto -- --demo` | Prova del tunnel con eco del testo |
 
 1. Per una chat reale apri T3 sul Mac, scegli una conversazione libera e copia **Copy → Thread link**. Incolla il link nel terminale quando richiesto. Funziona anche l'ID. Verifica il titolo.
-2. Tieni il POCO sul Wi-Fi del Mac durante l'abbinamento. Sul polso apri **T3 Watch → Collega Mac**. Se appare già la risposta della sessione precedente riapri la mini app dopo aver avviato il nuovo ponte.
+2. Tieni il POCO sul Wi-Fi del Mac durante l'abbinamento. Sul polso apri **T3 Watch → Collega Mac**. Se hai già collegato la sessione usa **Apri chat**. Con **Prova voce** puoi verificare la dettatura senza mandare nulla al Mac.
 3. Scrivi nel Terminale del Mac le otto cifre mostrate dal tuo orologio, premi Invio e tocca **Verifica** sul polso entro due minuti. In modalità remota puoi ora passare alla rete mobile.
 4. Prova **Detta** con “Rispondi solo con ciao, senza usare strumenti”. Controlla la bozza e premi **Invia**. Se la dettatura di sistema non è disponibile o non riconosce l'italiano, usa **Scrivi**. Con **Modifica** puoi correggere prima di inviare.
 
@@ -46,6 +46,8 @@ Lascia il Mac sveglio, T3 in esecuzione e il terminale aperto. Zepp deve poter u
 - Se la rete cade dopo **Invia**, premi **Aggiorna** e verifica la chat prima di ripetere il prompt. Se manca il collegamento locale prova la modalità remota demo. Se non appare il QR remoto controlla che cloudflared sia disponibile nella cartella degli strumenti di T3 o nel PATH.
 
 ## Se il collegamento non riesce
+
+La versione 1.2 apre subito il menu e chiede all'orologio di tenere acceso lo schermo per 60 secondi. Il primo passaggio verifica il Bluetooth e il servizio di Zepp sul POCO. Se si ferma su **1 / 2 Zepp**, tieni Zepp in primo piano e verifica la connessione dell'orologio. Se si ferma su **2 / 2 Mac**, il telefono ha risposto. Verifica Wi-Fi e ponte sul Mac. Puoi usare **Menu** per tornare indietro.
 
 L'indirizzo Wi-Fi del Mac viene incluso nella preview al momento della compilazione. Se cambia, rigenera la preview con `npm run installa`. Per usare un'altra interfaccia imposta `WATCH_INTERFACE` al posto di en0 durante la compilazione. Se l'app viene chiusa durante l'abbinamento, riavvia il ponte e riprova. Come alternativa, `WATCH_MANUAL=1 npm run demo` mostra il QR privato da cui copiare il testo completo nel campo manuale delle impostazioni di T3 Watch in Zepp. Non condividere il codice e non usarlo per una ricerca web.
 
