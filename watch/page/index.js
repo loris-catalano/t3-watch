@@ -230,41 +230,39 @@ Page(BasePage({
       item.setProperty(ui.prop.MORE, item === ring ? { ...full, [key]: value } : { [key]: value })
     }
     this.sender = this.upload(before)
-    try {
-      recorder = record({
-        onStart: () => {
-          this.buzz()
-          set(title, 'text', 'Ti ascolto')
-          set(hint, 'text', 'Tocca quando hai finito')
-          set(ring, 'end_angle', 270)
-        },
-        onTick: ({ ms, live, pause }) => {
-          const seconds = Math.floor(ms / 1000)
-          const closing = pause >= 1000
-          set(time, 'text', seconds < 50 ? '0:' + String(seconds).padStart(2, '0') : 'Ancora ' + (60 - seconds) + ' s')
-          set(title, 'text', closing ? 'Sto per finire…' : 'Ti ascolto')
-          set(hint, 'text', closing ? 'Parla per continuare' : live ? 'Mi fermo quando smetti di parlare, o al tocco' : 'Tocca quando hai finito')
-          set(ring, 'end_angle', closing ? Math.max(-80, 270 - (pause - 1000) * 0.36) : 270)
-          this.sender.next()
-        },
-        onStop: () => {
-          this.buzz()
-          this.transcribing(before)
-        },
-        onEnd: (stats, bytes) => {
-          // Senza eventi né stato l'audio può comparire solo ora, senza onStop.
-          if (bytes && !this.pending) this.transcribing(before)
-          // Anche una ripresa vuota manda le misure, per capire cosa è successo.
-          this.sender.end(stats, bytes)
-          if (bytes) return
-          this.sorry(stats.end === 'muto' ? 'Il microfono non parte. Se succede ancora, riavvia l’orologio.' : 'Il microfono non ha registrato nulla.', before)
-        }
-      })
-      this.recorder = recorder
-    } catch {
-      this.sender.end({ end: 'negato' }, 0)
-      this.sorry('Microfono non disponibile. Reinstalla l’app o usa la voce di sistema.', before)
-    }
+    recorder = record({
+      onStart: () => {
+        this.buzz()
+        set(title, 'text', 'Ti ascolto')
+        set(hint, 'text', 'Tocca quando hai finito')
+        set(ring, 'end_angle', 270)
+      },
+      onTick: ({ ms, live, pause }) => {
+        const seconds = Math.floor(ms / 1000)
+        const closing = pause >= 1000
+        set(time, 'text', seconds < 50 ? '0:' + String(seconds).padStart(2, '0') : 'Ancora ' + (60 - seconds) + ' s')
+        set(title, 'text', closing ? 'Sto per finire…' : 'Ti ascolto')
+        set(hint, 'text', closing ? 'Parla per continuare' : live ? 'Mi fermo quando smetti di parlare, o al tocco' : 'Tocca quando hai finito')
+        set(ring, 'end_angle', closing ? Math.max(-80, 270 - (pause - 1000) * 0.36) : 270)
+        this.sender.next()
+      },
+      onStop: () => {
+        this.buzz()
+        this.transcribing(before)
+      },
+      onEnd: (stats, bytes) => {
+        // Senza eventi né stato l'audio può comparire solo ora, senza onStop.
+        if (bytes && !this.pending) this.transcribing(before)
+        // Anche una ripresa vuota manda le misure, per capire cosa è successo.
+        this.sender.end(stats, bytes)
+        if (bytes) return
+        this.sorry({
+          muto: 'Il microfono non parte. Se succede ancora, riavvia l’orologio.',
+          negato: 'Microfono non disponibile. Chiudi e riapri l’app, o usa la voce di sistema.'
+        }[stats.end] || 'Il microfono non ha registrato nulla.', before)
+      }
+    })
+    this.recorder = recorder
   },
 
   // Il testo arriva qui: diventa una bozza, mai un invio.

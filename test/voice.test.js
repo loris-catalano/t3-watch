@@ -263,7 +263,7 @@ test('microfono che non parte, negato o vuoto, e Mac che non trascrive: messaggi
     [{ start: 'mai' }, /non parte/, /fine=muto .*evento_start=no .*byte=0 .*esito=vuoto/],
     [{ start: false }, /non parte/, /fine=muto/],
     [{ audio: [] }, /non ha registrato/, /fine=tocco .*byte=0/],
-    [{ denied: true }, /non disponibile/, /fine=negato .*byte=0/],
+    [{ denied: true }, /non disponibile/, /fine=negato .*byte=0 .*errore=crea: PERMISSION DENIED device:os.mic$/],
     [{ audio: [...speech(1000), ...quiet(9000)], text: new Error('rotto') }, /Mac non è riuscito/, /esito=errore/]
   ]
   for (const [mic, message, line] of cases) {
@@ -382,6 +382,63 @@ test('+ Detta aggiunge parole alla bozza, e Annulla la lascia com’era', async 
   watch.click('Indietro')
   watch.click('Invia')
   assert.equal(watch.requests.at(-1).text, 'prima parte seconda parte ' + 'x'.repeat(1990))
+})
+
+test('tre riprese di fila nella stessa sessione usano un solo registratore', async () => {
+  const mic = { audio: [...speech(1000), ...quiet(9000)], stopEvent: true, text: 'prima' }
+  const watch = await dictate(mic)
+  await watch.advance(5000)
+  assert.ok(has(watch, 'prima') && has(watch, 'Invia'))
+  mic.text = 'seconda'
+  watch.click('+ Detta')
+  await watch.advance(8000)
+  assert.ok(has(watch, 'prima seconda'), JSON.stringify(watch.texts()))
+  watch.click('Annulla')
+  watch.page.startScreen()
+  watch.click('Chat')
+  await watch.advance(0)
+  watch.tap('0')
+  await watch.advance(0)
+  watch.click('Rispondi')
+  mic.text = 'terza'
+  watch.click('Detta')
+  await watch.advance(8000)
+  assert.ok(has(watch, 'terza') && has(watch, 'Invia'), JSON.stringify(watch.texts()))
+  assert.equal(watch.log.creates, 1)
+  assert.ok(watch.lines.every(line => line.includes('fine=silenzio') && !line.includes('errore=')), watch.lines.join('\n'))
+})
+
+test('registratore guasto: un solo nuovo tentativo, e il registro dice quale passo e perché', async () => {
+  const audio = [...speech(1000), ...quiet(9000)]
+  const broken = new Error('Percorso <non> valido: “voce” ' + 'x'.repeat(200))
+  // Guasto una volta: si riparte da soli con un registratore nuovo.
+  const mic = { audio, broken: [broken] }
+  let watch = await dictate(mic)
+  await watch.advance(6000)
+  assert.ok(has(watch, 'ciao mondo'), JSON.stringify(watch.texts()))
+  assert.equal(watch.log.creates, 2)
+  assert.match(watch.lines[0], /fine=silenzio .* errore=formato: Percorso non valido: voce x+$/)
+  assert.ok(watch.lines[0].split('errore=')[1].length <= 80)
+  // Guasto due volte: messaggio, nessun altro tentativo, e Riprova funziona.
+  Object.assign(mic, { broken: [broken, null] })
+  watch = await dictate(mic)
+  await watch.advance(10000)
+  assert.ok(has(watch, 'Microfono non disponibile'))
+  assert.equal(watch.log.creates, 2)
+  assert.ok(watch.idle())
+  assert.match(watch.lines[0], /fine=negato .*byte=0 .*errore=formato: null$/)
+  watch.click('Riprova')
+  await watch.advance(6000)
+  assert.ok(has(watch, 'ciao mondo'))
+  // Uscire mentre aspetta il nuovo tentativo non riaccende il microfono.
+  for (const leave of [w => w.click('Annulla'), w => w.page.onDestroy()]) {
+    watch = await dictate({ audio, broken: [broken] })
+    await watch.advance(100)
+    leave(watch)
+    await watch.advance(8000)
+    assert.equal(watch.log.starts.length, 0)
+    assert.ok(watch.idle())
+  }
 })
 
 test('START e stato mai arrivati: se l’audio compare solo alla chiusura si trascrive lo stesso', async () => {

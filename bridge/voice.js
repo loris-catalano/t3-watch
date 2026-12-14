@@ -46,7 +46,8 @@ function report(s, bytes, ms, outcome) {
     ' file_cresce=' + yes(s?.grew) + ' pacchetti=' + number(s?.packets) + ' silk=' + yes(s?.silk) + ' toc=' + number(s?.toc) +
     ' voce=' + number(s?.speech) + 'ms evento_stop=' + yes(s?.stopped) +
     ' byte=' + bytes + ' invio=' + number(s?.ms) + 'ms/' + number(s?.sends) +
-    ' trascrizione=' + ms + 'ms esito=' + outcome
+    ' trascrizione=' + ms + 'ms esito=' + outcome +
+    (typeof s?.error === 'string' ? ' errore=' + s.error.replace(/[^\w .:,/-]/g, '').slice(0, 80) : '')
 }
 
 // Registrazioni a pezzi dall'orologio. Restano in memoria solo fino alla
