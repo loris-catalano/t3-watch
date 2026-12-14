@@ -1,0 +1,172 @@
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { setImmediate } from 'node:timers/promises'
+import { dictation } from '../bridge/voice.js'
+import { paginate } from '../watch/page/pages.js'
+
+// Pacchetti come quelli del registratore, 20 ms l'uno: SILK con o senza voce, oppure CELT.
+export function packets(ms, kind = 'voce') {
+  const toc = kind === 'celt' ? 0x98 : 0x48
+  const one = [0, 0, 0, 40, 1, 2, 3, 4, toc, kind === 'voce' ? 0x80 : 0, ...Array(38).fill(7)]
+  return Array.from({ length: ms / 20 }, () => one)
+}
+
+// mic descrive il microfono: cosa registra, se il file cresce, quali eventi arrivano.
+export function simulatedWatch(mic = {}) {
+  let page, keyboard
+  // Orologio finto: il tempo passa solo con advance().
+  let now = 1e12
+  let count = 0
+  const timers = new Map()
+  const due = () => [...timers].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0]
+  const run = ([id, timer]) => {
+    timers.delete(id)
+    now = Math.max(now, timer.at)
+    timer.fn()
+  }
+  const log = { starts: [], stops: [], file: undefined, buzz: 0 }
+  let live
+  const visible = () => {
+    if (!live) return log.file
+    const grows = mic.grows !== false
+    const until = (log.stops[log.starts.length - 1] ?? (grows ? now : 0)) - log.starts.at(-1)
+    return Uint8Array.from(live.slice(0, Math.max(0, Math.floor(until / 20))).flat())
+  }
+  const widgets = new Set()
+  const requests = []
+  const ui = {
+    widget: { TEXT: 'label', BUTTON: 'button', SCROLL_LIST: 'list', ARC: 'arc' },
+    prop: { UPDATE_DATA: 'data', UPDATE_ITEM: 'item', MORE: 'more', VISIBLE: 'visible' },
+    text_style: {}, align: {}, inputType: { VOICE: 4, CHAR: 2 },
+    getTextLayout: (text, { wrapped }) => wrapped ? { height: Math.ceil(text.length / 22) * 32, width: 320 } : { height: 32, width: text.length * 14 },
+    createWidget(type, props) {
+      const item = { type, ...props }
+      item.setProperty = (prop, value) => {
+        if (prop === 'data' || prop === 'more') Object.assign(item, value)
+        else if (prop === 'visible') item.hidden = !value
+        else item.data_array[value.index] = value.item_data
+      }
+      item.setEnable = on => { item.enabled = on }
+      widgets.add(item)
+      return item
+    },
+    deleteWidget: item => widgets.delete(item),
+    createKeyboard: opts => { keyboard = opts },
+    deleteKeyboard: () => { keyboard = null }
+  }
+  const recorder = () => {
+    if (mic.denied) throw new Error('PERMISSION DENIED device:os.mic')
+    const on = {}
+    const events = {
+      event: { START: 1, STOP: 2 },
+      addEventListener: (event, fn) => { on[event] = fn }
+    }
+    return {
+      ...(mic.events === false ? {} : events),
+      setFormat: (_, { target_file: target }) => assert.equal(target, 'data://voce.opus'),
+      start() {
+        log.starts.push(now)
+        if (mic.start === 'mai') return
+        if (mic.start !== false) live = mic.takes?.shift() ?? mic.audio ?? []
+        if (mic.start !== 'zitto') timers.set(++count, { at: now + 120, fn: () => on[1]?.(mic.start !== false) })
+      },
+      stop() {
+        log.stops.push(now)
+        if (mic.stopEvent) timers.set(++count, { at: now + 100, fn: () => on[2]?.() })
+      }
+    }
+  }
+  const source = ['ear', 'recorder', 'index']
+    .map(name => readFileSync(new URL('../watch/page/' + name + '.js', import.meta.url), 'utf8')).join('\n')
+  runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, ''), {
+    Date: { now: () => now }, id: { RECORDER: 1 }, codec: { OPUS: 1 }, O_RDONLY: 0, create: recorder,
+    statSync: () => visible() && { size: visible().length },
+    openSync: () => 3, closeSync: () => {},
+    readSync({ buffer, options: { length, position } }) {
+      const part = visible().slice(position, position + length)
+      new Uint8Array(buffer).set(part)
+      return part.length
+    },
+    rmSync: () => { live = log.file = undefined },
+    Vibrator: class { start() { log.buzz++ } }, VIBRATOR_SCENE_SHORT_STRONG: 1,
+    connectStatus: () => true,
+    setPageBrightTime: ({ brightTime }) => { page.bright = brightTime },
+    pauseDropWristScreenOff: () => {}, resetDropWristScreenOff: () => {}, resetPageBrightTime: () => {},
+    ui, paginate, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
+    Page: p => { page = p },
+    clearTimeout: id => timers.delete(id),
+    setTimeout: (fn, ms) => { timers.set(++count, { at: now + ms, fn }); return count }
+  })
+  const heard = []
+  const lines = []
+  const bridge = dictation(async audio => {
+    heard.push(audio)
+    if (mic.text instanceof Error) throw mic.text
+    return mic.text ?? 'ciao mondo'
+  }, { log: (_, line) => lines.push(line) })
+  const projects = ['casa', 'negozio', 'Spese di casa', 'sito', 'Senza progetto'].map((title, i) => ({ id: 'p' + i, title }))
+  page.request = async request => {
+    requests.push(request)
+    if (request.method === 'menu') return { state: 'menu', ticket: 'uno', voice: mic.mac !== false, projects }
+    if (request.method === 'ask') return { state: 'running', chat: request.chat || 'nuova', title: 'Esempio', ticket: 'due', voice: mic.mac !== false }
+    if (request.method === 'audio') return bridge.handle(JSON.parse(JSON.stringify(request)))
+    if (request.method === 'chats') {
+      const from = request.after ? 10 : 0
+      return {
+        state: 'chats', next: from ? undefined : ['ora', 'c9'],
+        chats: Array.from({ length: 10 }, (_, i) => ({ id: 'c' + (from + i), title: 'Titolo lungo '.repeat(i) + (from + i), info: 'casa · 3 h fa' }))
+      }
+    }
+    return { state: 'reply', chat: request.chat, title: 'Esempio', ticket: 'due', text: 'risposta '.repeat(24) }
+  }
+  const list = () => [...widgets].find(item => item.type === 'list' && !item.hidden)
+  return {
+    page, requests, list, log, heard, lines, texts: () => [...widgets].map(item => item.text),
+    keyboard: () => keyboard,
+    tick: () => run(due()),
+    // Fa passare il tempo, lasciando arrivare le risposte tra un timer e l'altro.
+    async advance(ms) {
+      const until = now + ms
+      for (;;) {
+        for (let i = 0; i < 4; i++) await setImmediate()
+        const next = due()
+        if (!next || next[1].at > until) break
+        run(next)
+      }
+      now = until
+    },
+    idle: () => timers.size === 0,
+    touch: () => [...widgets].find(item => item.type === 'button' && item.w === 466).click_func(),
+    click(text) {
+      const button = [...widgets].find(item => item.type === 'button' && item.text === text)
+      assert.ok(button, text)
+      button.click_func()
+    },
+    // Tocca una voce dell'elenco, che risponde poco dopo il tocco.
+    tap(text) {
+      const index = list().data_array.findIndex(row => row.title === text)
+      assert.ok(index >= 0, text)
+      list().item_click_func(list(), index, 'title')
+      run(due())
+    },
+    verifyRound() {
+      const boxes = [...widgets].filter(item => item.type !== 'list' && item.w < 450)
+      if (list()) {
+        // Come si vede l'elenco fermo in cima, e ogni voce al centro: il firmware ci porta anche l'ultima.
+        const { x, w, data_array: rows, data_type_config: types, item_config: configs, item_space: space } = list()
+        assert.equal(types[0].start, 0)
+        assert.equal(types.at(-1).end, rows.length - 1)
+        types.slice(1).forEach((range, i) => assert.equal(range.start, types[i].end + 1))
+        const heights = rows.map((_, i) => configs.find(c => c.type_id === types.find(r => i >= r.start && i <= r.end).type_id).item_height)
+        assert.ok(heights.every(h => h >= 60))
+        boxes.push({ text: rows[1].title, x, w, y: heights[0] + space, h: heights[1] })
+        heights.forEach((h, i) => boxes.push({ text: rows[i].title, x, w, y: 233 - h / 2, h }))
+      }
+      for (const { x, y, w, h, text } of boxes) {
+        const d = Math.hypot(Math.abs(x + w / 2 - 233) + w / 2, Math.abs(y + h / 2 - 233) + h / 2)
+        assert.ok(d <= 233, text + ' oltre il quadrante di ' + (d - 233))
+      }
+    }
+  }
+}

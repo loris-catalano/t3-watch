@@ -3,7 +3,9 @@ import { connectStatus } from '@zos/ble'
 import { BasePage } from '../shared/zml-page.js'
 import * as ui from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
+import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG } from '@zos/sensor'
 import { paginate } from './pages.js'
+import { record, sender, forget, micWait, micUsed } from './recorder.js'
 
 const mint = 0x76efc4
 const white = 0xf3f7f7
@@ -15,21 +17,25 @@ Page(BasePage({
   build() {
     this.center = Math.floor(getDeviceInfo().width / 2)
     this.widgets = []
+    this.list = null
     this.epoch = 0
     this.closed = false
+    forget()
     this.startScreen()
   },
 
-  keepAwake() {
+  keepAwake(ms = 60000) {
     try {
-      setPageBrightTime({ brightTime: 60000 })
-      pauseDropWristScreenOff({ duration: 60000 })
+      setPageBrightTime({ brightTime: ms })
+      pauseDropWristScreenOff({ duration: ms })
     } catch {}
   },
 
   startScreen() {
-    this.chats = null
     this.reset()
+    if (this.list) ui.deleteWidget(this.list)
+    this.list = null
+    this.chats = null
     this.label('T3  /  WATCH', 60, 252, 38, 22, mint)
     this.button('Nuova chat', 134, 330, () => this.load({ method: 'menu' }), true, 0, 92)
     this.button('Chat', 250, 300, () => this.load({ method: 'chats' }), false, 0, 72)
@@ -41,25 +47,25 @@ Page(BasePage({
     this.button(this.chats ? 'Chat' : 'Menu', y, w, () => this.chats ? this.chatList() : this.startScreen(), false, offset)
   },
 
-  // Un titolo su due righe al massimo, misurato con il carattere del quadrante.
+  // Un titolo su due righe al massimo. L'elenco non va a capo da solo, quindi
+  // ogni riga è un testo a sé, misurato con il carattere del quadrante.
   twoLines(text) {
-    const pages = paginate(text, chunk =>
-      ui.getTextLayout(chunk + '…', { text_width: 336, text_size: 24, wrapped: 1 }).height <= 64)
-    return pages.length > 1 ? pages[0].trim() + '…' : text
+    const [title, more = '', rest] = paginate(text, chunk =>
+      ui.getTextLayout(chunk + '…', { text_width: 0, text_size: 24, wrapped: 0 }).width <= 336)
+    return { title: title.trim(), more: more.trim() + (rest ? '…' : '') }
   },
 
-  // Elenco scorrevole. In cima e in fondo c'è spazio, così ogni voce può
-  // allontanarsi dal bordo tondo.
+  // Elenco scorrevole. Il titolo in cima e il firmware in fondo lasciano spazio,
+  // così ogni voce può allontanarsi dal bordo tondo.
   chatList() {
-    const { rows, next, at } = this.chats
+    const { rows, next } = this.chats
     const menu = { type: 2, title: 'Menu', open: () => this.startScreen() }
     this.rows = [
       { type: 1, title: rows.length ? 'Chat' : 'Nessuna chat' }, menu,
-      ...rows.map(chat => ({ type: 3, title: chat.title, info: chat.info, open: () => this.load({ method: 'show', chat: chat.id }) })),
-      ...(next ? [{ type: 2, title: 'Mostra altre', open: index => this.more(index) }, menu] : rows.length ? [menu] : []),
-      { type: 1, title: '' }
+      ...rows.map(chat => ({ type: chat.more ? 4 : 3, title: chat.title, more: chat.more, info: chat.info, open: () => this.load({ method: 'show', chat: chat.id }) })),
+      ...(next ? [{ type: 2, title: 'Mostra altre', open: index => this.more(index) }, menu] : rows.length ? [menu] : [])
     ]
-    const data = this.rows.map(({ title, info = '' }) => ({ title, info }))
+    const data = this.rows.map(({ title, more = '', info = '' }) => ({ title, more, info }))
     const types = []
     this.rows.forEach(({ type }, i) => {
       const range = types[types.length - 1]
@@ -71,12 +77,17 @@ Page(BasePage({
       data_type_config: types, data_type_config_count: types.length
     }
     this.keepAwake()
-    // Con on_page l'elenco resta dov'è mentre si allunga.
-    if (this.list) return this.list.setProperty(ui.prop.UPDATE_DATA, { ...content, on_page: 1 })
-    this.reset()
+    // Aperta una chat, l'elenco resta nascosto e non cancellato: così al ritorno,
+    // o mentre si allunga, non si sposta. Il firmware ignora view_index.
+    if (this.widgets.length) this.reset()
+    if (this.list) {
+      this.list.setProperty(ui.prop.UPDATE_DATA, { ...content, on_page: 1 })
+      this.list.setProperty(ui.prop.VISIBLE, true)
+      return
+    }
     const text = (key, y, h, color, size) => ({
       key, x: 22, y, w: 336, h, color, text_size: size,
-      align_h: ui.align.CENTER_H, align_v: ui.align.CENTER_V, text_style: ui.text_style.WRAP
+      align_h: ui.align.CENTER_H, align_v: ui.align.CENTER_V
     })
     const item = (type_id, item_height, color, views) => ({
       type_id, item_height, item_bg_color: color, item_bg_radius: 28, text_view: views, text_view_count: views.length
@@ -86,25 +97,23 @@ Page(BasePage({
       item_config: [
         item(1, 92, 0, [text('title', 46, 40, mint, 24)]),
         item(2, 72, slate, [text('title', 0, 72, white, 26)]),
-        item(3, 112, slate, [text('title', 10, 64, white, 24), text('info', 76, 28, dim, 19)])
+        item(3, 112, slate, [text('title', 10, 64, white, 24), text('info', 76, 28, dim, 19)]),
+        item(4, 112, slate, [text('title', 10, 32, white, 24), text('more', 42, 32, white, 24), text('info', 76, 28, dim, 19)])
       ],
-      item_config_count: 3,
+      item_config_count: 4,
       ...content,
-      ...(at ? { view_index: at } : {}),
       item_click_func: (_, index) => {
         const row = this.rows[index]
         if (!row || !row.open) return
-        this.chats.at = index
-        // Dopo il tocco, perché aprire una chat cancella l'elenco.
+        // Dopo il tocco, perché tornare al menu cancella l'elenco.
         clearTimeout(this.timer)
         this.timer = setTimeout(() => row.open(index), 20)
       }
     })
-    this.widgets.push(this.list)
   },
 
   more(index) {
-    this.list.setProperty(ui.prop.UPDATE_ITEM, { index, item_data: { title: 'Un attimo…', info: '' } })
+    this.list.setProperty(ui.prop.UPDATE_ITEM, { index, item_data: { title: 'Un attimo…', more: '', info: '' } })
     this.load({ method: 'chats', after: this.chats.next }, true)
   },
 
@@ -124,6 +133,8 @@ Page(BasePage({
 
   onDestroy() {
     this.closed = true
+    this.sender?.close()
+    this.recorder?.release()
     try { resetDropWristScreenOff(); resetPageBrightTime() } catch {}
     clearTimeout(this.timer)
   },
@@ -133,15 +144,18 @@ Page(BasePage({
     clearTimeout(this.timer)
     this.widgets.forEach(item => ui.deleteWidget(item))
     this.widgets = []
-    this.list = null
+    if (this.list) this.list.setProperty(ui.prop.VISIBLE, false)
+    this.pending = false // in attesa di una trascrizione
   },
 
   label(text, y, w, h, size, color = white, wrap = false, offset = 0) {
-    this.widgets.push(ui.createWidget(ui.widget.TEXT, {
+    const item = ui.createWidget(ui.widget.TEXT, {
       x: this.center - w / 2 + offset, y, w, h, text, color, text_size: size,
       align_h: ui.align.CENTER_H, align_v: ui.align.CENTER_V,
       text_style: wrap ? ui.text_style.WRAP : ui.text_style.ELLIPSIS, line_space: 2
-    }))
+    })
+    this.widgets.push(item)
+    return item
   },
 
   button(text, y, w, fn, primary = false, offset = 0, h = 62) {
@@ -157,28 +171,175 @@ Page(BasePage({
     this.reset()
     this.label(this.target.project ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
     this.label(this.target.title, 78, 312, 60, 23, white, true)
-    this.button('Detta', 153, 318, () => this.keyboard(true), true, 0, 80)
+    this.button('Detta', 153, 318, () => this.dictate(), true, 0, 80)
     this.button('Scrivi', 247, 318, () => this.keyboard(false), false, 0, 72)
     this.back(334, 228)
     this.keepAwake()
   },
 
+  // before è la bozza a cui aggiungere altre parole.
+  dictate(before = '') {
+    if (this.voice) this.whenMicFree(before, () => this.listen(before))
+    else this.keyboard(true, before)
+  },
+
+  whenMicFree(before, fn) {
+    const wait = micWait()
+    if (!wait) return fn()
+    this.reset()
+    this.label('Preparo il microfono…', 153, 344, 110, 29, white, true)
+    this.button('Annulla', 310, 208, () => this.leave(before))
+    this.timer = setTimeout(() => this.whenMicFree(before, fn), wait)
+  },
+
+  buzz() {
+    try { new Vibrator().start({ mode: VIBRATOR_SCENE_SHORT_STRONG }) } catch {}
+  },
+
+  // Senza parole nuove si torna alla bozza, se c'era.
+  leave(before) {
+    if (before) this.read(before, true)
+    else this.compose()
+  },
+
+  listen(before) {
+    this.reset()
+    const front = item => { item.setEnable(false); return item }
+    let recorder
+    // Tutto lo schermo ferma la ripresa; le scritte lasciano passare il tocco.
+    this.widgets.push(ui.createWidget(ui.widget.BUTTON, {
+      x: 0, y: 0, w: this.center * 2, h: this.center * 2, radius: this.center, text: '',
+      normal_color: 0, press_color: dark, click_func: () => recorder && recorder.finish()
+    }))
+    const full = { x: 6, y: 6, w: this.center * 2 - 12, h: this.center * 2 - 12, start_angle: -90, line_width: 10, color: mint }
+    const ring = front(ui.createWidget(ui.widget.ARC, { ...full, end_angle: -90 }))
+    this.widgets.push(ring)
+    const title = front(this.label('Apro il microfono…', 128, 360, 56, 34))
+    const time = front(this.label('', 192, 200, 40, 28, mint))
+    const hint = front(this.label('', 240, 340, 70, 22, dim, true))
+    this.button('Annulla', 346, 180, () => {
+      this.sender.close()
+      if (recorder) recorder.cancel()
+      this.leave(before)
+    }, false, 0, 58)
+    this.keepAwake(90000)
+    const shown = new Map()
+    const set = (item, key, value) => {
+      if (shown.get(item) === value) return
+      shown.set(item, value)
+      item.setProperty(ui.prop.MORE, item === ring ? { ...full, [key]: value } : { [key]: value })
+    }
+    this.sender = this.upload(before)
+    try {
+      recorder = record({
+        onStart: () => {
+          this.buzz()
+          set(title, 'text', 'Ti ascolto')
+          set(hint, 'text', 'Tocca quando hai finito')
+          set(ring, 'end_angle', 270)
+        },
+        onTick: ({ ms, live, pause }) => {
+          const seconds = Math.floor(ms / 1000)
+          const closing = pause >= 1000
+          set(time, 'text', seconds < 50 ? '0:' + String(seconds).padStart(2, '0') : 'Ancora ' + (60 - seconds) + ' s')
+          set(title, 'text', closing ? 'Sto per finire…' : 'Ti ascolto')
+          set(hint, 'text', closing ? 'Parla per continuare' : live ? 'Mi fermo quando smetti di parlare, o al tocco' : 'Tocca quando hai finito')
+          set(ring, 'end_angle', closing ? Math.max(-80, 270 - (pause - 1000) * 0.36) : 270)
+          this.sender.next()
+        },
+        onStop: () => {
+          this.buzz()
+          this.transcribing(before)
+        },
+        onEnd: (stats, bytes) => {
+          // Anche una ripresa vuota manda le misure, per capire cosa è successo.
+          this.sender.end(stats, bytes)
+          if (bytes) return
+          this.sorry(stats.end === 'muto' ? 'Il microfono non parte. Se succede ancora, riavvia l’orologio.' : 'Il microfono non ha registrato nulla.', before)
+        }
+      })
+      this.recorder = recorder
+    } catch {
+      this.sender.end({ end: 'negato' }, 0)
+      this.sorry('Microfono non disponibile. Reinstalla l’app o usa la voce di sistema.', before)
+    }
+  },
+
+  // Il testo arriva qui: diventa una bozza, mai un invio.
+  upload(before) {
+    const mine = () => !this.closed && this.sender === current && this.pending
+    const current = sender({
+      request: piece => this.request(piece, { timeout: 14000 }),
+      onText: (text, error) => {
+        if (!mine()) return
+        forget()
+        if (text) this.draft(text, before)
+        else this.sorry(error || 'Non ho sentito parole. Riprova più vicino all’orologio.', before)
+      },
+      onFail: error => {
+        if (!mine()) return
+        // L'audio è ancora qui: si riprova a mandarlo, non a dettarlo.
+        this.sorry(error || 'Audio non inviato. Apri Zepp sul telefono e riprova.', before, () => {
+          this.transcribing(before)
+          current.next()
+        })
+      }
+    })
+    return current
+  },
+
+  transcribing(before) {
+    this.reset()
+    this.pending = true
+    this.label('Trascrivo…', 153, 344, 110, 29, white, true)
+    this.button('Annulla', 310, 208, () => {
+      this.sender.close()
+      this.recorder.cancel()
+      this.leave(before)
+    })
+    this.keepAwake()
+  },
+
+  sorry(text, before, again = () => this.dictate(before)) {
+    this.reset()
+    this.label('Dettatura', 34, 220, 34, 22, mint)
+    this.label(text, 74, 320, 102, 23, white, true)
+    this.button('Riprova', 184, 320, again, true, 0, 68)
+    this.button('Voce di sistema', 262, 320, () => { forget(); this.keyboard(true, before) }, false, 0, 68)
+    this.button('Indietro', 342, 200, () => { forget(); this.leave(before) }, false, 0, 58)
+    this.keepAwake()
+  },
+
+  draft(text, before = '') {
+    const value = (before ? before + ' ' + text : text).trim()
+    if (value.length > 1000) {
+      return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', 'Modifica', () => this.keyboard(false, value))
+    }
+    this.read(value, true)
+  },
+
+  // Con la voce, text è la bozza a cui aggiungere; con la tastiera si modifica.
   keyboard(voice, text = '') {
-    const unavailable = () => this.message('Input', voice ? 'Non ho sentito nulla. Riprova o usa Scrivi.' : 'Nessun testo inserito.', 'Indietro', () => this.compose())
+    if (voice && micWait()) return this.whenMicFree(text, () => this.keyboard(true, text))
+    const unavailable = () => {
+      if (voice) this.sorry('Non ho sentito nulla. Riprova o usa Scrivi.', text)
+      else this.message('Input', 'Nessun testo inserito.', 'Indietro', () => this.compose())
+    }
     try {
       const type = voice ? ui.inputType.VOICE : ui.inputType.CHAR
       if (type === undefined) return unavailable()
       ui.createKeyboard({
-        inputType: type, text,
-        onCancel: () => ui.deleteKeyboard(),
+        inputType: type, text: voice ? '' : text,
+        onCancel: () => {
+          ui.deleteKeyboard()
+          if (voice) micUsed()
+        },
         onComplete: (_, result) => {
           ui.deleteKeyboard()
+          if (voice) micUsed()
           const value = typeof result?.data === 'string' ? result.data.trim() : ''
           if (!value) return unavailable()
-          if (value.length > 1000) {
-            return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', 'Modifica', () => this.keyboard(false, value))
-          }
-          this.read(value, true)
+          this.draft(value, voice ? text : '')
         }
       })
     } catch { unavailable() }
@@ -195,7 +356,8 @@ Page(BasePage({
       else this.label(this.target.title, 36, 236, 34, 22, mint)
       this.label(pages[index], 86, 332, 168, 25, white, true)
       if (index > 0) this.button('<', 264, 88, () => draw(index - 1), false, -114)
-      this.label((index + 1) + ' / ' + pages.length, 264, 120, 62, 22, dim)
+      if (draft) this.button('+ Detta', 264, 128, () => this.dictate(text))
+      else this.label((index + 1) + ' / ' + pages.length, 264, 120, 62, 22, dim)
       if (index + 1 < pages.length) this.button('>', 264, 88, () => draw(index + 1), false, 114)
       if (draft) {
         this.button('Modifica', 339, 146, () => this.keyboard(false, text), false, -79)
@@ -250,11 +412,12 @@ Page(BasePage({
       if (result.error) return fail(result.error)
       if (result.state === 'chats') {
         if (!request.after) this.chats = { rows: [] }
-        this.chats.rows.push(...result.chats.map(chat => ({ ...chat, title: this.twoLines(chat.title) })))
+        this.chats.rows.push(...result.chats.map(chat => ({ ...chat, ...this.twoLines(chat.title) })))
         this.chats.next = result.next
         return this.chatList()
       }
       this.ticket = result.ticket
+      this.voice = result.voice
       if (result.state === 'menu') return this.projects(result.projects)
       // Da qui in poi si aggiorna e si continua solo la chat mostrata.
       this.target = { chat: result.chat, title: result.title }

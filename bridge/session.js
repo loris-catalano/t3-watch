@@ -18,13 +18,14 @@ const same = (a, b) => ['ticket', 'text', 'project', 'chat'].every(key => a?.[ke
 
 // Lo stato delle chat sta in T3 e l'orologio dice sempre quale chat usare. Il
 // biglietto vale per un invio: ripetere una richiesta persa non la duplica.
-export function session(agent) {
+// voice è la dettatura del Mac: se manca, l'orologio usa la voce di sistema.
+export function session(agent, voice) {
   let ticket = randomUUID()
   let last
 
   async function show(chat) {
     const { thread, messages } = await agent.show(chat)
-    const base = { chat, title: cut(thread.title, 80), ticket }
+    const base = { chat, title: cut(thread.title, 80), ticket, voice: !!voice }
     if (thread.pendingRequestCount || thread.status === 'waiting') {
       return { ...base, state: 'waiting', text: 'L’agente chiede una conferma. Rispondi da T3 sul telefono o sul Mac.' }
     }
@@ -86,7 +87,7 @@ export function session(agent) {
     try {
       if (request?.method === 'menu') {
         const projects = agent.projects().map(({ id, title }) => ({ id, title: projectTitle(title) }))
-        return { state: 'menu', ticket, projects }
+        return { state: 'menu', ticket, voice: !!voice, projects }
       }
       if (request?.method === 'chats') {
         const { chats, next } = agent.chats(request.after)
@@ -103,6 +104,7 @@ export function session(agent) {
         return agent.exists(request.chat) ? await show(request.chat) : { error: 'Chat non trovata in T3.' }
       }
       if (request?.method === 'ask') return await ask(request)
+      if (request?.method === 'audio' && voice) return await voice(request)
       return { error: 'App da aggiornare. Esegui npm run installa sul Mac.' }
     } catch (error) {
       console.error(new Date().toISOString(), error.message)
