@@ -24,6 +24,9 @@ function simulatedWatch() {
   }
   const source = readFileSync(new URL('../watch/page/index.js', import.meta.url), 'utf8')
   runInNewContext(source.replace(/^import .*$/gm, ''), {
+    connectStatus: () => true,
+    setPageBrightTime: ({ brightTime }) => { page.bright = brightTime },
+    pauseDropWristScreenOff: () => {}, resetDropWristScreenOff: () => {}, resetPageBrightTime: () => {},
     ui, paginate, encryptKey: input => input.buffer, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
     Page: p => { page = p },
     clearTimeout: () => { next = null }, setTimeout: fn => { next = fn }
@@ -35,7 +38,7 @@ function simulatedWatch() {
     return { state: 'ready', title: 'Esempio', ticket: 'ok' }
   }
   return {
-    page, requests,
+    page, requests, texts: () => [...widgets].map(item => item.text),
     keyboard: () => keyboard,
     tick: () => next(),
     click(text) {
@@ -55,6 +58,8 @@ function simulatedWatch() {
 test('dettatura, modifica, conferma, polling e pagine su quadrante 466', async () => {
   const watch = simulatedWatch()
   watch.page.build()
+  assert.equal(watch.requests.length, 0)
+  watch.click('Apri chat')
   await setImmediate()
   watch.verifyRound()
   watch.click('Detta')
@@ -97,6 +102,7 @@ test('abbinamento dal polso senza aprire le impostazioni del telefono', async ()
   const watch = simulatedWatch()
   let paired = false
   watch.page.request = async request => {
+    if (request.method === 'ping') return { state: 'pong' }
     if (request.method === 'latest') return paired ? { state: 'ready', title: 'Prova' } : { error: 'Collega il Mac' }
     if (request.seed) {
       assert.match(request.seed, /^[a-f0-9]{64}$/)
@@ -115,5 +121,28 @@ test('abbinamento dal polso senza aprire le impostazioni del telefono', async ()
   await setImmediate()
   watch.click('Detta')
   assert.equal(watch.keyboard().inputType, 4)
+  watch.page.onDestroy()
+})
+
+test('senza telefono il menu resta accessibile e la voce funziona in locale', async () => {
+  const watch = simulatedWatch()
+  let resolve
+  watch.page.request = () => new Promise(ok => { resolve = ok })
+  watch.page.build()
+  assert.equal(watch.page.bright, 60000)
+  watch.verifyRound()
+  watch.click('Collega Mac')
+  assert.ok(watch.texts().includes('1 / 2   Zepp'))
+  watch.tick()
+  assert.ok(watch.texts().some(text => text.includes('Zepp non risponde')))
+  watch.click('Collega Mac')
+  watch.click('Menu')
+  resolve({ state: 'pong' })
+  await setImmediate()
+  watch.click('Prova voce')
+  watch.keyboard().onComplete(null, { data: 'Ciao mondo' })
+  assert.ok(watch.texts().includes('Ciao mondo'))
+  watch.click('Chiudi')
+  watch.verifyRound()
   watch.page.onDestroy()
 })
