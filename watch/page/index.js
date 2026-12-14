@@ -252,6 +252,8 @@ Page(BasePage({
           this.transcribing(before)
         },
         onEnd: (stats, bytes) => {
+          // Senza eventi né stato l'audio può comparire solo ora, senza onStop.
+          if (bytes && !this.pending) this.transcribing(before)
           // Anche una ripresa vuota manda le misure, per capire cosa è successo.
           this.sender.end(stats, bytes)
           if (bytes) return
@@ -269,7 +271,10 @@ Page(BasePage({
   upload(before) {
     const mine = () => !this.closed && this.sender === current && this.pending
     const current = sender({
-      request: piece => this.request(piece, { timeout: 14000 }),
+      request: piece => {
+        this.keepAwake()
+        return this.request(piece, { timeout: 14000 })
+      },
       onText: (text, error) => {
         if (!mine()) return
         forget()
@@ -310,16 +315,18 @@ Page(BasePage({
     this.keepAwake()
   },
 
-  draft(text, before = '') {
+  // valid è l'ultima bozza entro il limite, a cui si può sempre tornare.
+  draft(text, before = '', valid = before) {
     const value = (before ? before + ' ' + text : text).trim()
-    if (value.length > 1000) {
-      return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', 'Modifica', () => this.keyboard(false, value))
+    if (value.length > 3000) {
+      return this.message('Troppo lungo', 'Massimo 3000 caratteri. Accorcia il testo o torna indietro.', 'Modifica',
+        () => this.keyboard(false, value, valid), () => this.leave(valid))
     }
     this.read(value, true)
   },
 
   // Con la voce, text è la bozza a cui aggiungere; con la tastiera si modifica.
-  keyboard(voice, text = '') {
+  keyboard(voice, text = '', valid = text) {
     if (voice && micWait()) return this.whenMicFree(text, () => this.keyboard(true, text))
     const unavailable = () => {
       if (voice) this.sorry('Non ho sentito nulla. Riprova o usa Scrivi.', text)
@@ -332,14 +339,16 @@ Page(BasePage({
         inputType: type, text: voice ? '' : text,
         onCancel: () => {
           ui.deleteKeyboard()
-          if (voice) micUsed()
+          if (!voice) return
+          micUsed()
+          this.leave(text)
         },
         onComplete: (_, result) => {
           ui.deleteKeyboard()
           if (voice) micUsed()
           const value = typeof result?.data === 'string' ? result.data.trim() : ''
           if (!value) return unavailable()
-          this.draft(value, voice ? text : '')
+          this.draft(value, voice ? text : '', valid)
         }
       })
     } catch { unavailable() }
@@ -372,12 +381,13 @@ Page(BasePage({
     draw(0)
   },
 
-  message(title, text, button, action) {
+  message(title, text, button, action, leave) {
     this.reset()
     this.label(title, 44, 250, 36, 24, mint)
     this.label(text, 92, 334, 146, 23, white, true)
     this.button(button, 247, 286, action, true)
-    this.back(327, 222)
+    if (leave) this.button('Indietro', 327, 222, leave)
+    else this.back(327, 222)
   },
 
   load(request, quiet = false) {

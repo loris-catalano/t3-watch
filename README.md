@@ -26,7 +26,7 @@ Non ci sono codici né abbinamenti: il comando mette indirizzo e chiave del Mac 
 
 - Il Mac deve essere acceso, sveglio, con T3 aperto, e sullo stesso Wi-Fi del telefono. Zepp deve restare attivo sul telefono.
 - Le chat nascono con accesso completo, come impostazione predefinita della CLI di T3. Se l'agente chiede una conferma, rispondi da T3.
-- Prompt fino a 1000 caratteri, risposte fino a 3500. Il resto si legge in T3. Nessuna notifica in background.
+- Prompt fino a 3000 caratteri, risposte fino a 3500. Il resto si legge in T3. Nessuna notifica in background.
 - La dettatura automatica usa la lingua del Mac. Per un'altra: `T3_WATCH_LANG=en-US npm run attiva`. La prima volta macOS può scaricare il modello vocale.
 - Tra due dettature passano almeno 2 secondi: più vicine, su un altro modello Amazfit, potevano bloccare il microfono fino al riavvio.
 

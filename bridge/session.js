@@ -51,7 +51,7 @@ export function session(agent, voice) {
 
   async function ask({ ticket: used, text, project, chat }) {
     text = typeof text === 'string' ? text.trim() : ''
-    if (!text || text.length > 1000) return { error: 'Usa da 1 a 1000 caratteri.' }
+    if (!text || text.length > 3000) return { error: 'Usa da 1 a 3000 caratteri.' }
     if (!project === !chat) return { error: 'Scegli una chat o un progetto.' }
     const request = { ticket: used, text, project, chat }
     if (!same(request, last)) {

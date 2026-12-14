@@ -60,12 +60,15 @@ test('ponte: id, posizione, dati e dimensioni controllati', async () => {
   ]) assert.deepEqual(await handle({ ...piece(0, 'uno', true), ...bad }), { error: 'Audio non valido.' })
   assert.equal(pending(), 0)
   let next = 0
-  let reply
+  let got, reply
   do {
     reply = await handle(piece(next, Buffer.alloc(3000)))
     next = reply.next
+    if (next) got = next
   } while (next)
   assert.equal(reply.error, 'Registrazione troppo lunga.')
+  // Anche un minuto a 128 kbit/s deve passare.
+  assert.ok(got >= 960000, String(got))
   assert.equal(pending(), 0)
   assert.equal(called, 0)
 })
@@ -357,9 +360,125 @@ test('+ Detta aggiunge parole alla bozza, e Annulla la lascia com’era', async 
   await watch.advance(3000)
   watch.click('Annulla')
   assert.ok(has(watch, 'prima parte seconda parte') && has(watch, 'Invia'))
-  mic.text = 'x'.repeat(990)
+  mic.text = 'x'.repeat(1990)
   await watch.advance(5000)
   watch.click('+ Detta')
   await watch.advance(8000)
+  assert.ok(has(watch, 'prima parte seconda parte') && has(watch, 'Invia'))
+  // Oltre il limite la bozza di prima resta raggiungibile, anche dopo una modifica ancora troppo lunga.
+  watch.click('+ Detta')
+  await watch.advance(8000)
+  assert.ok(has(watch, 'Troppo lungo') && has(watch, '3000'))
+  watch.verifyRound()
+  watch.click('Modifica')
+  assert.equal(watch.keyboard().text.length, 4007)
+  watch.keyboard().onComplete(null, { data: 'y'.repeat(3001) })
   assert.ok(has(watch, 'Troppo lungo'))
+  watch.click('Indietro')
+  assert.ok(has(watch, 'prima parte seconda parte'))
+  // Lo stesso quando è la tastiera ad allungare troppo una bozza valida.
+  watch.click('Modifica')
+  watch.keyboard().onComplete(null, { data: 'y'.repeat(3001) })
+  watch.click('Indietro')
+  watch.click('Invia')
+  assert.equal(watch.requests.at(-1).text, 'prima parte seconda parte ' + 'x'.repeat(1990))
+})
+
+test('START e stato mai arrivati: se l’audio compare solo alla chiusura si trascrive lo stesso', async () => {
+  const watch = await dictate({ start: 'zitto', grows: false, audio: speech(60000) })
+  await watch.advance(2900)
+  assert.ok(has(watch, 'Apro il microfono'))
+  await watch.advance(3000)
+  assert.ok(has(watch, 'ciao mondo') && has(watch, 'Invia'), JSON.stringify(watch.texts()))
+  assert.match(watch.lines[0], /fine=muto .*evento_start=no file_cresce=no .*esito=testo/)
+})
+
+test('il ponte ha dimenticato la ripresa: un solo Riprova la rimanda tutta', async () => {
+  const audio = [...speech(8000), ...quiet(9000)]
+  const watch = await dictate({ audio })
+  const { request } = watch.page
+  await watch.advance(5000)
+  watch.page.request = async () => ({ error: 'Mac non raggiungibile.' })
+  await watch.advance(12000)
+  assert.ok(has(watch, 'Mac non raggiungibile'))
+  assert.ok(sends(watch).at(-1).offset >= 9000)
+  const heard = []
+  const restarted = dictation(async bytes => { heard.push(bytes); return 'tutto' }, quietLog)
+  watch.page.request = piece => piece.method === 'audio' ? restarted.handle(JSON.parse(JSON.stringify(piece))) : request(piece)
+  watch.click('Riprova')
+  await watch.advance(100)
+  assert.ok(has(watch, 'tutto') && has(watch, 'Invia'), JSON.stringify(watch.texts()))
+  const took = watch.log.stops[0] - watch.log.starts[0]
+  assert.deepEqual([...heard[0]], audio.slice(0, Math.floor(took / 20)).flat())
+})
+
+test('un ponte che non tiene nulla non fa ritentare all’infinito', async () => {
+  // Risponde sempre da capo, oppure accetta il primo pezzo e poi dimentica.
+  for (const next of [() => 0, piece => piece.offset ? 0 : 3000]) {
+    const watch = await dictate({ audio: [...speech(3000), ...quiet(9000)] })
+    let count = 0
+    watch.page.request = async piece => {
+      // Un ciclo infinito di risposte immediate bloccherebbe anche la prova.
+      if (++count > 200) return new Promise(() => {})
+      return { state: 'audio', next: next(piece) }
+    }
+    await watch.advance(12000)
+    for (let tap = 0; tap < 2; tap++) {
+      assert.ok(has(watch, 'Audio non inviato'), JSON.stringify(watch.texts()))
+      assert.ok(watch.idle())
+      count = 0
+      watch.click('Riprova')
+      await watch.advance(5000)
+      assert.ok(count > 1 && count < 20, String(count))
+    }
+  }
+})
+
+test('annullare la voce di sistema riporta alla bozza o alla scelta, mai a un’attesa', async () => {
+  const mic = { audio: quiet(60000), text: '' }
+  const watch = await dictate(mic)
+  await watch.advance(8000)
+  watch.click('Voce di sistema')
+  if (!watch.keyboard()) assert.ok(has(watch, 'Preparo il microfono'))
+  await watch.advance(2500)
+  watch.keyboard().onCancel()
+  assert.ok(!has(watch, 'Preparo il microfono') && has(watch, 'Detta') && has(watch, 'Scrivi'), JSON.stringify(watch.texts()))
+  watch.click('Scrivi')
+  watch.keyboard().onComplete(null, { data: 'la mia bozza' })
+  watch.click('+ Detta')
+  await watch.advance(10000)
+  watch.click('Voce di sistema')
+  await watch.advance(2500)
+  watch.keyboard().onCancel()
+  assert.ok(has(watch, 'la mia bozza') && has(watch, 'Invia'))
+})
+
+test('ogni pezzo inviato tiene acceso lo schermo', async () => {
+  const watch = await dictate({ audio: speech(60000), grows: false })
+  const { request } = watch.page
+  const bright = []
+  watch.page.request = piece => {
+    if (piece.method === 'audio') bright.push(watch.page.bright)
+    watch.page.bright = 0
+    return request(piece)
+  }
+  await watch.advance(20000)
+  watch.touch()
+  await watch.advance(5000)
+  assert.ok(bright.length > 10 && bright.every(ms => ms === 60000), String(bright))
+})
+
+test('un errore del ponte durante la ripresa si vede alla fine, e si può ridettare', async () => {
+  const watch = await dictate({ audio: [...speech(4000), ...quiet(20000)] })
+  watch.page.request = async () => ({ state: 'draft', text: '', error: 'Registrazione troppo lunga.' })
+  await watch.advance(3000)
+  assert.ok(has(watch, 'Ti ascolto'))
+  watch.touch()
+  assert.ok(has(watch, 'Trascrivo'))
+  await watch.advance(3000)
+  assert.ok(has(watch, 'Registrazione troppo lunga') && has(watch, 'Riprova'), JSON.stringify(watch.texts()))
+  assert.equal(watch.log.file, undefined)
+  watch.click('Riprova')
+  await watch.advance(2500)
+  assert.equal(watch.log.starts.length, 2)
 })

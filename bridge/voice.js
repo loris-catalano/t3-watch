@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { dir } from './config.js'
 
 const binary = join(dir, 'stt')
-const maxTake = 300000 // 60 secondi sono circa 170 KB
+const maxTake = 1000000 // 60 secondi sono circa 170 KB, ma il bitrate lo sceglie l'orologio
 const maxChunk = 4000 // in base64, 3000 byte
 
 // Compila il trascrittore. Senza strumenti Swift o con un macOS vecchio il

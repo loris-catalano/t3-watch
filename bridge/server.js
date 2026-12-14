@@ -4,6 +4,9 @@ import { open, seal } from '../watch/shared/wire.js'
 export function watchServer(key, handle) {
   const seen = new Map()
   const windowMs = 120000
+  // Cifrato, ogni carattere del JSON ne occupa 4, e 3000 di prompt possono
+  // diventare 18000 nel JSON se sono tutti di controllo.
+  const maxBody = 80000
   return createServer({ requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Content-Type', 'application/json')
@@ -13,7 +16,7 @@ export function watchServer(key, handle) {
       let body = ''
       for await (const chunk of req) {
         body += chunk.toString('ascii')
-        if (body.length > 24000) return reject(413)
+        if (body.length > maxBody) return reject(413)
       }
       const { nonce, data } = JSON.parse(body)
       if (typeof nonce !== 'string' || typeof data !== 'string') return reject(400)

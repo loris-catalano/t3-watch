@@ -55,6 +55,22 @@ test('nuova chat dal polso, risposta e messaggio successivo nella stessa chat', 
   assert.equal(fake.count('send'), 1)
 })
 
+test('3000 caratteri di qualsiasi tipo passano cifrati nel limite del ponte', async t => {
+  const fake = fakeT3()
+  const key = randomBytes(32).toString('hex')
+  const url = await local(t, watchServer(key, session(fake.agent)))
+  const ask = req => exchange(req, { urls: [url], key }, phone(), send)
+  // Virgolette e a capo raddoppiano nel JSON, i caratteri di controllo occupano sei posti.
+  for (const part of ['x', 'è', '漢', '😃', '"', 'a\n', 'a\u0001']) {
+    const text = part.repeat(3000 / part.length - 1) + 'x'.repeat(part.length)
+    assert.equal(text.length, 3000)
+    const { ticket } = await ask({ method: 'menu' })
+    const sent = await ask({ method: 'ask', ticket, project: 'p1', text })
+    assert.equal(sent.state, 'running', JSON.stringify(part) + JSON.stringify(sent))
+    assert.equal(fake.calls.findLast(c => c.args[0] === 'start').input, text)
+  }
+})
+
 test('una richiesta ripetuta apre una sola chat', async () => {
   const fake = fakeT3()
   const handle = session(fake.agent)
@@ -95,7 +111,7 @@ test('nessun invio su chat occupata, in attesa di conferma o destinazione non va
   const { ticket } = await handle({ method: 'menu' })
   const ask = request => handle({ method: 'ask', ticket, text: 'ciao', ...request })
   assert.ok((await ask({ project: 'altro' })).error)
-  assert.ok((await ask({ project: 'p1', text: 'x'.repeat(1001) })).error)
+  assert.ok((await ask({ project: 'p1', text: 'x'.repeat(3001) })).error)
   // Senza una destinazione sola ed esplicita non parte nulla.
   assert.ok((await ask({})).error)
   assert.ok((await ask({ project: 'p1', chat: 'a' })).error)
