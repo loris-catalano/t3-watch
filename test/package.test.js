@@ -26,6 +26,11 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
   writeFileSync(pkg, new Uint8Array(await response.arrayBuffer()))
   writeFileSync(side, read(pkg, 'app-side.zip'))
   writeFileSync(device, read(pkg, 'device.zip'))
+  for (const part of [device, side]) {
+    const manifest = JSON.parse(read(part, 'app.json'))
+    assert.equal(manifest.packageInfo.mode, 'preview')
+    assert.equal(manifest.app.appType, 'app')
+  }
   const { platforms } = JSON.parse(read(device, 'app.json'))
   for (const id of [8913152, 8913155, 10092800, 10092803]) {
     assert.ok(platforms.some(item => item.deviceSource === id))
@@ -50,6 +55,7 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
   field.onChange('T3W1 http://127.0.0.1:' + api.address().port + ' ' + key)
   runInNewContext(read(side, 'app-side.js').toString(), {
     Buffer, setTimeout, clearTimeout, setInterval, clearInterval,
+    console, transferFile: {}, messaging: {}, Logger: { getLogger: () => console },
     settings: { settingsStorage: storage },
     AppSideService(s) { service = s },
     async fetch({ url, ...opts }) {
