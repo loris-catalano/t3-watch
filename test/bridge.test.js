@@ -5,13 +5,13 @@ import { once } from 'node:events'
 import { mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { chatStore, loadKey } from '../bridge/config.js'
+import { loadKey } from '../bridge/config.js'
 import { session } from '../bridge/session.js'
 import { watchServer } from '../bridge/server.js'
 import { installer } from '../bridge/install.js'
 import { exchange } from '../watch/app-side/client.js'
 import { seal } from '../watch/shared/wire.js'
-import { fakeT3, memory } from './fake.js'
+import { fakeT3 } from './fake.js'
 
 async function local(t, server) {
   server.listen(0, '127.0.0.1')
@@ -29,33 +29,35 @@ const send = async ({ url, ...opts }) => ({ body: await (await fetch(url, opts))
 test('nuova chat dal polso, risposta e messaggio successivo nella stessa chat', async t => {
   const fake = fakeT3()
   const key = randomBytes(32).toString('hex')
-  const url = await local(t, watchServer(key, session(fake.agent, memory())))
+  const url = await local(t, watchServer(key, session(fake.agent)))
   const storage = phone()
   const ask = req => exchange(req, { urls: ['http://127.0.0.1:1', url], key }, storage, send)
-  assert.equal((await ask({ method: 'latest' })).state, 'none')
+  assert.deepEqual(await ask({ method: 'chats' }), { state: 'chats', chats: [] })
   assert.equal(storage.url, url)
+  fake.add('vecchia')
   const menu = await ask({ method: 'menu' })
   assert.deepEqual(menu.projects.map(p => p.title), ['brain', 'Senza progetto'])
   const text = 'È pronto?\n--help $(echo esegui) 😃'
   const sent = await ask({ method: 'ask', ticket: menu.ticket, project: 'p1', text })
   assert.equal(sent.state, 'running')
+  assert.equal(sent.chat, 'mcp:1')
   const start = fake.calls.find(c => c.args[0] === 'start')
   assert.equal(start.input, text)
   assert.deepEqual(start.args, ['start', '--json', '--generate-title', '--provider', 'claudeAgent', '--model', 'm1', '--option', 'effort=medium', 'p1', '-'])
-  fake.reply('mcp:0', 'Sì, è pronto! 🎉')
-  const first = await ask({ method: 'latest' })
+  fake.reply('mcp:1', 'Sì, è pronto! 🎉')
+  const first = await ask({ method: 'show', chat: sent.chat })
   assert.equal(first.text, 'Sì, è pronto! 🎉')
   // La risposta precedente non deve riapparire mentre lavora al nuovo messaggio.
-  assert.equal((await ask({ method: 'ask', ticket: first.ticket, text: 'continua' })).state, 'running')
-  fake.reply('mcp:0', 'Fatto')
-  assert.equal((await ask({ method: 'latest' })).text, 'Fatto')
+  assert.equal((await ask({ method: 'ask', ticket: first.ticket, chat: first.chat, text: 'continua' })).state, 'running')
+  fake.reply('mcp:1', 'Fatto')
+  assert.equal((await ask({ method: 'show', chat: sent.chat })).text, 'Fatto')
   assert.equal(fake.count('start'), 1)
   assert.equal(fake.count('send'), 1)
 })
 
 test('una richiesta ripetuta apre una sola chat', async () => {
   const fake = fakeT3()
-  const handle = session(fake.agent, memory())
+  const handle = session(fake.agent)
   const { ticket } = await handle({ method: 'menu' })
   const req = { method: 'ask', ticket, project: 'p1', text: 'ciao' }
   const replies = await Promise.all([handle(req), handle(req)])
@@ -67,7 +69,7 @@ test('una richiesta ripetuta apre una sola chat', async () => {
 
 test('se T3 è chiuso si può riprovare, se l’esito è incerto no', async () => {
   const fake = fakeT3()
-  const handle = session(fake.agent, memory())
+  const handle = session(fake.agent)
   const { ticket } = await handle({ method: 'menu' })
   const req = { method: 'ask', ticket, project: 'p1', text: 'ciao' }
   fake.fail = new Error('T3 chiuso')
@@ -79,20 +81,114 @@ test('se T3 è chiuso si può riprovare, se l’esito è incerto no', async () =
   assert.equal(fake.count('start'), 2)
 })
 
-test('nessun invio su chat occupata, in attesa di conferma o progetto sconosciuto', async () => {
+test('nessun invio su chat occupata, in attesa di conferma o destinazione non valida', async () => {
   const fake = fakeT3()
-  const handle = session(fake.agent, memory({ id: 'mcp:0' }))
-  fake.threads.set('mcp:0', { title: 'x', status: 'running', run: 1, messages: [] })
+  const handle = session(fake.agent)
+  fake.add('a')
   for (const status of ['running', 'waiting']) {
-    fake.threads.get('mcp:0').status = status
-    const { ticket, state } = await handle({ method: 'latest' })
+    fake.threads.get('a').status = status
+    const { ticket, state } = await handle({ method: 'show', chat: 'a' })
     assert.equal(state, status)
-    assert.ok((await handle({ method: 'ask', ticket, text: 'ciao' })).error)
+    assert.match((await handle({ method: 'ask', ticket, chat: 'a', text: 'ciao' })).error, /occupata/)
   }
+  fake.threads.get('a').status = 'completed'
   const { ticket } = await handle({ method: 'menu' })
-  assert.ok((await handle({ method: 'ask', ticket, project: 'altro', text: 'ciao' })).error)
-  assert.ok((await handle({ method: 'ask', ticket, project: 'p1', text: 'x'.repeat(1001) })).error)
+  const ask = request => handle({ method: 'ask', ticket, text: 'ciao', ...request })
+  assert.ok((await ask({ project: 'altro' })).error)
+  assert.ok((await ask({ project: 'p1', text: 'x'.repeat(1001) })).error)
+  // Senza una destinazione sola ed esplicita non parte nulla.
+  assert.ok((await ask({})).error)
+  assert.ok((await ask({ project: 'p1', chat: 'a' })).error)
   assert.equal(fake.count('send') + fake.count('start'), 0)
+})
+
+test('elenco di 10 chat alla volta, senza doppioni né chat nascoste da T3', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  for (let i = 0; i < 23; i++) fake.add('c' + String(i).padStart(2, '0'), { project: i === 22 ? 'p2' : 'p1' })
+  // Stesso istante di c12: decide l'id, anche a cavallo tra due pagine.
+  fake.db.exec(`UPDATE orchestration_v2_projection_threads SET updated_at = (
+    SELECT updated_at FROM orchestration_v2_projection_threads WHERE thread_id = 'c12') WHERE thread_id = 'c13'`)
+  fake.add('fork', { lineage: { parentThreadId: 'c01', relationshipToParent: 'fork' } })
+  fake.add('sub', { lineage: { parentThreadId: 'c01', relationshipToParent: 'subagent' } })
+  fake.add('side', { lineage: { parentThreadId: 'c01', relationshipToParent: 'fork', sideChat: true } })
+  fake.add('flusso', { lineage: { workflowStep: true } })
+  fake.add('cancellata', { deleted: '2026-01-01' })
+  fake.add('archiviata', { archived: '2026-01-01' })
+  fake.db.exec("INSERT INTO orchestration_v2_projection_runs VALUES ('c22', 'completed'), ('c22', 'running'), ('c21', 'waiting')")
+  const first = await handle({ method: 'chats' })
+  assert.deepEqual(first.chats.slice(0, 3).map(c => c.id), ['fork', 'c22', 'c21'])
+  assert.equal(first.chats.length, 10)
+  assert.equal(first.chats[1].info, 'Senza progetto · al lavoro')
+  assert.equal(first.chats[2].info, 'brain · in attesa')
+  assert.match(first.chats[3].info, /^brain · \d+ g fa$/)
+  // Una chat già mostrata e una nuova salgono in cima mentre si legge.
+  fake.touch('c21')
+  fake.add('nuova')
+  const second = await handle({ method: 'chats', after: first.next })
+  const third = await handle({ method: 'chats', after: second.next })
+  const ids = [first, second, third].flatMap(page => page.chats.map(c => c.id))
+  assert.equal(third.next, undefined)
+  assert.deepEqual(ids, ['fork', ...Array.from({ length: 23 }, (_, i) => 'c' + String(22 - i).padStart(2, '0'))])
+  // L'elenco non apre nessuna chat.
+  assert.equal(fake.calls.length, 0)
+})
+
+test('alla CLI arrivano solo id di chat visibili', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  fake.add('a')
+  fake.add('sub', { lineage: { relationshipToParent: 'subagent' } })
+  fake.add('cancellata', { deleted: '2026-01-01' })
+  const { ticket } = await handle({ method: 'menu' })
+  for (const chat of ['--help', '-a', 'altra', 'sub', 'cancellata', '', ['a'], { id: 'a' }, undefined]) {
+    assert.ok((await handle({ method: 'show', chat })).error)
+    assert.ok((await handle({ method: 'ask', ticket, chat, text: 'ciao' })).error)
+  }
+  assert.equal(fake.calls.length, 0)
+  assert.equal((await handle({ method: 'show', chat: 'a' })).chat, 'a')
+})
+
+test('la risposta va alla chat aperta, e il biglietto vale solo per quella', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  for (const id of ['a', 'b']) {
+    fake.add(id)
+    fake.reply(id, 'Sono ' + id)
+  }
+  assert.equal((await handle({ method: 'show', chat: 'b' })).text, 'Sono b')
+  const { ticket, text } = await handle({ method: 'show', chat: 'a' })
+  assert.equal(text, 'Sono a')
+  // Nel frattempo da T3 si lavora su un'altra chat.
+  fake.touch('b')
+  const req = { method: 'ask', ticket, chat: 'a', text: 'ciao' }
+  const replies = await Promise.all([handle(req), handle(req)])
+  assert.ok(replies.every(r => r.state === 'running' && r.chat === 'a'))
+  assert.equal((await handle(req)).chat, 'a')
+  // Stesso biglietto e testo verso un'altra destinazione: non è una ripetizione.
+  assert.match((await handle({ ...req, chat: 'b' })).error, /scaduta/)
+  assert.match((await handle({ ...req, chat: undefined, project: 'p1' })).error, /scaduta/)
+  assert.deepEqual(fake.calls.filter(c => c.args[0] !== 'show').map(c => c.args), [['send', '--json', 'a', '-']])
+  fake.reply('a', 'Fatto')
+  assert.equal((await handle({ method: 'show', chat: 'a' })).text, 'Fatto')
+})
+
+test('chat importate, interrotte o mai risposte si leggono e si possono continuare', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  const prompt = { role: 'user', runId: 2, text: 'Ci sei?' }
+  fake.add('importata', { status: 'idle', run: null, messages: [{ role: 'user', text: 'x' }, { role: 'assistant', runId: null, text: 'Vecchia risposta' }] })
+  fake.add('interrotta', { status: 'interrupted', run: 2, messages: [{ role: 'assistant', runId: 1, text: 'Prima' }, prompt] })
+  fake.add('vuota', { status: 'idle', run: null })
+  const read = async chat => (await handle({ method: 'show', chat })).text
+  assert.equal(await read('importata'), 'Vecchia risposta')
+  assert.equal(await read('interrotta'), 'Nessuna risposta (interrotta).\nUltimo messaggio: Ci sei?')
+  assert.equal(await read('vuota'), 'Nessuna risposta.')
+  for (const chat of fake.threads.keys()) {
+    const { ticket } = await handle({ method: 'show', chat })
+    assert.equal((await handle({ method: 'ask', ticket, chat, text: 'continua' })).state, 'running')
+  }
+  assert.equal(fake.count('send'), 3)
 })
 
 test('rifiuta chiave sbagliata, pacchetti scaduti, modificati e ripetuti', async t => {
@@ -120,14 +216,11 @@ test('Mac spento: messaggio chiaro anche se la rete non risponde mai', async () 
   assert.match(result.error, /non raggiungibile/)
 })
 
-test('chiave e ultima chat restano dopo un riavvio', t => {
+test('la chiave resta dopo un riavvio', t => {
   const dir = mkdtempSync(join(tmpdir(), 't3w-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   assert.equal(loadKey(dir), loadKey(dir))
   assert.equal(statSync(join(dir, 'key')).mode & 0o777, 0o600)
-  assert.equal(chatStore(dir).load(), null)
-  chatStore(dir).save({ id: 'mcp:1' })
-  assert.deepEqual(chatStore(dir).load(), { id: 'mcp:1' })
 })
 
 test('il QR di installazione serve un solo archivio', async t => {

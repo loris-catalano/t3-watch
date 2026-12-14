@@ -1,60 +1,75 @@
 import { randomUUID } from 'node:crypto'
 
-function shorten(text) {
+function cut(text, max, end = '…') {
   const chars = Array.from(text)
-  return chars.length <= 3500 ? text : chars.slice(0, 3500).join('') + '\n… Continua in T3 Code.'
+  return chars.length <= max ? text : chars.slice(0, max).join('') + end
 }
 
-// Lo stato della chat sta in T3, qui resta solo quale chat mostrare. Il
+function ago(time) {
+  const minutes = Math.floor((Date.now() - Date.parse(time)) / 60000)
+  if (minutes < 1) return 'ora'
+  if (minutes < 60) return minutes + ' min fa'
+  return minutes < 1440 ? Math.floor(minutes / 60) + ' h fa' : Math.floor(minutes / 1440) + ' g fa'
+}
+
+const projectTitle = title => title === 'No project' ? 'Senza progetto' : cut(title, 40)
+const outcomes = { failed: 'errore', interrupted: 'interrotta', cancelled: 'annullata' }
+const same = (a, b) => ['ticket', 'text', 'project', 'chat'].every(key => a?.[key] === b?.[key])
+
+// Lo stato delle chat sta in T3 e l'orologio dice sempre quale chat usare. Il
 // biglietto vale per un invio: ripetere una richiesta persa non la duplica.
-export function session(agent, store) {
+export function session(agent) {
   let ticket = randomUUID()
   let last
 
-  async function latest() {
-    const chat = store.load()
-    if (!chat) return { state: 'none' }
-    const { thread, messages } = await agent.show(chat.id)
-    const base = { title: thread.title.slice(0, 80), ticket }
+  async function show(chat) {
+    const { thread, messages } = await agent.show(chat)
+    const base = { chat, title: cut(thread.title, 80), ticket }
     if (thread.pendingRequestCount || thread.status === 'waiting') {
       return { ...base, state: 'waiting', text: 'L’agente chiede una conferma. Rispondi da T3 sul telefono o sul Mac.' }
     }
     if (['preparing', 'queued', 'starting', 'running'].includes(thread.status)) return { ...base, state: 'running' }
-    const reply = messages.findLast(m => m.role === 'assistant' && m.runId === thread.latestRunId)?.text?.trim()
-    if (reply) return { ...base, state: 'reply', text: shorten(reply) }
-    return { ...base, state: 'blocked', text: 'Nessuna risposta (' + thread.status + '). Controlla la chat in T3.' }
-  }
-
-  async function deliver(text, project) {
-    if (project) {
-      const { threadId } = await agent.start(project, text)
-      store.save({ id: threadId })
-      return
+    // Le chat importate non hanno esecuzioni: lì runId è vuoto da entrambe le parti.
+    const run = thread.latestRunId ?? null
+    const reply = messages.findLast(m => m.role === 'assistant' && (m.runId ?? null) === run && m.text?.trim())
+    if (reply) return { ...base, state: 'reply', text: cut(reply.text.trim(), 3500, '\n… Continua in T3 Code.') }
+    const prompt = messages.findLast(m => m.role === 'user')?.text?.trim()
+    const outcome = outcomes[thread.status]
+    return {
+      ...base, state: 'reply',
+      text: 'Nessuna risposta' + (outcome ? ' (' + outcome + ')' : '') + '.' +
+        (prompt ? '\nUltimo messaggio: ' + cut(prompt, 300) : '')
     }
-    const chat = store.load()
-    if (!chat) throw new Error('Nessuna chat')
-    await agent.send(chat.id, text)
   }
 
-  async function ask({ ticket: used, text, project }) {
+  async function deliver({ text, project, chat }) {
+    if (project) return (await agent.start(project, text)).threadId
+    await agent.send(chat, text)
+    return chat
+  }
+
+  async function ask({ ticket: used, text, project, chat }) {
     text = typeof text === 'string' ? text.trim() : ''
     if (!text || text.length > 1000) return { error: 'Usa da 1 a 1000 caratteri.' }
-    if (used !== last?.ticket || text !== last.text) {
-      if (used !== ticket) return { error: 'Sessione scaduta. Torna al menu e riprova.' }
+    if (!project === !chat) return { error: 'Scegli una chat o un progetto.' }
+    const request = { ticket: used, text, project, chat }
+    if (!same(request, last)) {
+      const expired = { error: 'Sessione scaduta. Torna al menu e riprova.' }
+      if (used !== ticket) return expired
       if (project) {
         if (!agent.projects().some(p => p.id === project)) return { error: 'Progetto non trovato in T3.' }
-      } else if (!['reply', 'blocked'].includes((await latest()).state)) {
-        return { error: 'La chat è occupata. Attendi la risposta.' }
+      } else {
+        if (!agent.exists(chat)) return { error: 'Chat non trovata in T3.' }
+        if ((await show(chat)).state !== 'reply') return { error: 'La chat è occupata. Attendi la risposta.' }
       }
       // Ricontrolla: la stessa richiesta può arrivare due volte durante l'attesa.
       if (used === ticket) {
         ticket = randomUUID()
-        last = { ticket: used, text, sent: deliver(text, project) }
-      } else if (used !== last?.ticket || text !== last.text) {
-        return { error: 'Sessione scaduta. Torna al menu e riprova.' }
-      }
+        last = { ...request, sent: deliver(request) }
+      } else if (!same(request, last)) return expired
     }
-    try { await last.sent } catch (error) {
+    let sent
+    try { sent = await last.sent } catch (error) {
       console.error(new Date().toISOString(), error.message)
       if (error.uncertain) return { error: 'Invio incerto. Controlla in T3 prima di ripetere.' }
       // Nulla è partito: lo stesso biglietto può riprovare.
@@ -64,19 +79,31 @@ export function session(agent, store) {
       }
       return { error: 'Invio non riuscito. Apri T3 sul Mac e riprova.' }
     }
-    return latest()
+    return show(sent)
   }
 
   return async function handle(request) {
     try {
       if (request?.method === 'menu') {
-        const projects = agent.projects().map(({ id, title }) =>
-          ({ id, title: title === 'No project' ? 'Senza progetto' : title.slice(0, 40) }))
+        const projects = agent.projects().map(({ id, title }) => ({ id, title: projectTitle(title) }))
         return { state: 'menu', ticket, projects }
       }
-      if (request?.method === 'latest') return await latest()
+      if (request?.method === 'chats') {
+        const { chats, next } = agent.chats(request.after)
+        return {
+          state: 'chats', next,
+          chats: chats.map(c => ({
+            id: c.id, title: cut(c.title, 80),
+            info: cut(projectTitle(c.project), 18) + ' · ' +
+              (c.run === 'waiting' ? 'in attesa' : c.run ? 'al lavoro' : ago(c.updated))
+          }))
+        }
+      }
+      if (request?.method === 'show') {
+        return agent.exists(request.chat) ? await show(request.chat) : { error: 'Chat non trovata in T3.' }
+      }
       if (request?.method === 'ask') return await ask(request)
-      return { error: 'Richiesta sconosciuta.' }
+      return { error: 'App da aggiornare. Esegui npm run installa sul Mac.' }
     } catch (error) {
       console.error(new Date().toISOString(), error.message)
       return { error: 'T3 non risponde. Aprilo sul Mac e riprova.' }

@@ -2,6 +2,13 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.5.0
+
+- **Chat** al posto di Ultima chat: le ultime 10 chat di T3, anche nate sul Mac, e **Mostra altre** per continuare.
+- Risposte e aggiornamenti riguardano sempre e solo la chat aperta.
+- Le chat interrotte o senza risposta si possono continuare dal polso.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.4.0 (era 2.0.0)
 
 - Apri una chat nuova in un progetto di T3 e continua a rispondere dal polso.

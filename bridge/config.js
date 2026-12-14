@@ -17,12 +17,3 @@ export function loadKey(folder = dir) {
   if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Chiave non valida in ' + file)
   return key
 }
-
-// Ricorda l'ultima chat aperta dall'orologio anche dopo un riavvio.
-export function chatStore(folder = dir) {
-  const file = join(folder, 'chat.json')
-  return {
-    load() { try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null } },
-    save(chat) { writeFileSync(file, JSON.stringify(chat), { mode: 0o600 }) }
-  }
-}

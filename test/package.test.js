@@ -10,7 +10,7 @@ import { roundPackage, installer } from '../bridge/install.js'
 import { watchServer } from '../bridge/server.js'
 import { session } from '../bridge/session.js'
 import { key, urls } from '../watch/app-side/host.js'
-import { fakeT3, memory } from './fake.js'
+import { fakeT3 } from './fake.js'
 
 test('la versione è la stessa ovunque', () => {
   const json = name => JSON.parse(readFileSync(new URL('../' + name, import.meta.url), 'utf8'))
@@ -45,7 +45,7 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
   }
   // Il pacchetto contiene già indirizzo e chiave: nessun abbinamento.
   const fake = fakeT3()
-  const api = watchServer(key, session(fake.agent, memory()))
+  const api = watchServer(key, session(fake.agent))
   api.listen(0, '127.0.0.1')
   await once(api, 'listening')
   t.after(() => api.close())
@@ -70,7 +70,8 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
     service.onRequest(req, (e, data) => e ? reject(e) : resolve(data)))
   const { ticket, projects } = await call({ method: 'menu' })
   assert.equal(contacted[0], urls[0] + '/watch')
-  assert.equal((await call({ method: 'ask', ticket, project: projects[0].id, text: 'caffè' })).state, 'running')
+  const { state, chat } = await call({ method: 'ask', ticket, project: projects[0].id, text: 'caffè' })
+  assert.equal(state, 'running')
   fake.reply('mcp:0', 'Ricevuto caffè')
-  assert.equal((await call({ method: 'latest' })).text, 'Ricevuto caffè')
+  assert.equal((await call({ method: 'show', chat })).text, 'Ricevuto caffè')
 })
