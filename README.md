@@ -14,10 +14,10 @@ Sul Mac le dipendenze sono già installate. Metti Mac e POCO sulla stessa rete W
    npm run installa
    ```
 
-3. Se compare la scelta della rete, seleziona il numero di **en0** se è la rete Wi-Fi condivisa. Il comando genera un QR e serve il solo pacchetto da 466 px sulla rete scelta per dieci minuti.
-4. Inquadra il QR con **Scansiona** nella modalità sviluppatore di Zepp. Attendi l'installazione di T3 Watch, poi premi **Ctrl+C** nel terminale. Per rigenerare il QR ripeti il comando.
+3. Se compare la scelta della rete, seleziona il numero di **en0** se è la rete Wi-Fi condivisa. Il comando compila in modalità preview e controlla i manifest di orologio e telefono prima di mostrare il QR, valido dieci minuti.
+4. Usa **Scansiona → Mini Program** nella modalità sviluppatore di Zepp e inquadra il nuovo QR. Attendi l'installazione di T3 Watch, poi premi **Ctrl+C** nel terminale. Per rigenerare il QR ripeti il comando.
 
-Se Zepp rifiuta l'archivio locale, prova la preview ufficiale con `npm run zeus`. Zeus può richiedere l'accesso a Zepp nel browser. Per la versione NFC puoi usare `cd watch && ../node_modules/.bin/zeus preview --local -t "Amazfit Active 2 NFC (Round)"` dalla radice del progetto. Entrambe le varianti sono nel pacchetto locale.
+Se compare “Only preview packages are supported”, chiudi il vecchio server con Ctrl+C e rigenera il QR. Il comando `npm run produzione` crea un archivio per la distribuzione, incompatibile con lo scanner. Se il problema persiste, prova la preview ufficiale con `npm run zeus`. Zeus può richiedere l'accesso a Zepp nel browser. Per la versione NFC puoi usare `cd watch && ../node_modules/.bin/zeus preview --local -t "Amazfit Active 2 NFC (Round)"` dalla radice del progetto. Entrambe le varianti sono nel pacchetto locale.
 
 ## 2. Collega il POCO
 
