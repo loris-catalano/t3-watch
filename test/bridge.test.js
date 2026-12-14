@@ -36,7 +36,7 @@ test('nuova chat dal polso, risposta e messaggio successivo nella stessa chat', 
   assert.equal(storage.url, url)
   fake.add('vecchia')
   const menu = await ask({ method: 'menu' })
-  assert.deepEqual(menu.projects.map(p => p.title), ['brain', 'Senza progetto'])
+  assert.deepEqual(menu.projects.map(p => p.title), ['casa', 'Senza progetto'])
   const text = 'È pronto?\n--help $(echo esegui) 😃'
   const sent = await ask({ method: 'ask', ticket: menu.ticket, project: 'p1', text })
   assert.equal(sent.state, 'running')
@@ -120,8 +120,8 @@ test('elenco di 10 chat alla volta, senza doppioni né chat nascoste da T3', asy
   assert.deepEqual(first.chats.slice(0, 3).map(c => c.id), ['fork', 'c22', 'c21'])
   assert.equal(first.chats.length, 10)
   assert.equal(first.chats[1].info, 'Senza progetto · al lavoro')
-  assert.equal(first.chats[2].info, 'brain · in attesa')
-  assert.match(first.chats[3].info, /^brain · \d+ g fa$/)
+  assert.equal(first.chats[2].info, 'casa · in attesa')
+  assert.match(first.chats[3].info, /^casa · \d+ g fa$/)
   // Una chat già mostrata e una nuova salgono in cima mentre si legge.
   fake.touch('c21')
   fake.add('nuova')

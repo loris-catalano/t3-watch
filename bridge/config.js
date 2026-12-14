@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 
 export const port = 47863
-const dir = join(homedir(), '.config/t3-watch')
+export const dir = join(homedir(), '.config/t3-watch')
 
 // Una chiave per sempre, condivisa tra questo Mac e l'app installata.
 export function loadKey(folder = dir) {

@@ -2,6 +2,14 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.6.0
+
+- **Detta** accende subito il microfono e si ferma da solo quando smetti di parlare, o al tocco. Trascrive il Mac, in locale.
+- La bozza si può allungare con **+ Detta**. Nulla parte senza **Invia**.
+- Se il microfono o il Mac non collaborano restano **Riprova**, **Voce di sistema** e **Scrivi**.
+- Nell'elenco delle chat i titoli lunghi occupano davvero due righe, e tornando da una chat si ritrova lo stesso punto.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.5.0
 
 - **Chat** al posto di Ultima chat: le ultime 10 chat di T3, anche nate sul Mac, e **Mostra altre** per continuare.

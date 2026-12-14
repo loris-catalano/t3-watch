@@ -16,7 +16,7 @@ export function fakeT3() {
   const db = new DatabaseSync(file)
   db.exec(`
     CREATE TABLE projection_projects (project_id, title, deleted_at, archived_at);
-    INSERT INTO projection_projects VALUES ('p1', 'brain', NULL, NULL), ('p2', 'No project', NULL, NULL);
+    INSERT INTO projection_projects VALUES ('p1', 'casa', NULL, NULL), ('p2', 'No project', NULL, NULL);
     CREATE TABLE orchestration_v2_projection_threads (thread_id PRIMARY KEY, project_id, title, created_at, updated_at,
       archived_at, deleted_at, payload_json);
     CREATE TABLE orchestration_v2_projection_runs (thread_id, status)`)
