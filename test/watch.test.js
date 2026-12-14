@@ -27,7 +27,7 @@ function simulatedWatch() {
     connectStatus: () => true,
     setPageBrightTime: ({ brightTime }) => { page.bright = brightTime },
     pauseDropWristScreenOff: () => {}, resetDropWristScreenOff: () => {}, resetPageBrightTime: () => {},
-    ui, paginate, encryptKey: input => input.buffer, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
+    ui, paginate, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
     Page: p => { page = p },
     clearTimeout: () => { next = null }, setTimeout: fn => { next = fn }
   })
@@ -104,13 +104,14 @@ test('abbinamento dal polso senza aprire le impostazioni del telefono', async ()
   watch.page.request = async request => {
     if (request.method === 'ping') return { state: 'pong' }
     if (request.method === 'latest') return paired ? { state: 'ready', title: 'Prova' } : { error: 'Collega il Mac' }
-    if (request.seed) {
-      assert.match(request.seed, /^[a-f0-9]{64}$/)
+    if (request.start) {
       return { state: 'pair', code: '12345678' }
     }
     paired = true
     return { state: 'linked' }
   }
+  // encryptKey blocca il firmware di Active 2 e riavvia l'orologio.
+  assert.doesNotMatch(readFileSync(new URL('../watch/page/index.js', import.meta.url), 'utf8'), /from '@zos\/crypto'/)
   watch.page.build()
   await setImmediate()
   watch.verifyRound()

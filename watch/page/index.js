@@ -1,6 +1,5 @@
 import { setPageBrightTime, pauseDropWristScreenOff, resetDropWristScreenOff, resetPageBrightTime } from '@zos/display'
 import { connectStatus } from '@zos/ble'
-import { encryptKey } from '@zos/crypto'
 import { BasePage } from '../shared/zml-page.js'
 import * as ui from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
@@ -30,7 +29,7 @@ Page(BasePage({
 
   startScreen(note = 'Apri Zepp sul telefono') {
     this.reset()
-    this.label('T3 WATCH   /   1.2', 42, 252, 38, 22, mint)
+    this.label('T3 WATCH   /   1.2.1', 42, 252, 38, 22, mint)
     this.label(note, 86, 324, 76, 22, white, true)
     this.button('Collega Mac', 174, 310, () => this.load({ method: 'ping' }), true, 0, 72)
     this.button('Apri chat', 258, 292, () => this.load({ method: 'latest' }))
@@ -129,25 +128,6 @@ Page(BasePage({
     this.button(button, 315, 252, action, true)
   },
 
-  pair() {
-    try {
-      if (this.pairSeed) return this.load({ method: 'pair', seed: this.pairSeed })
-      // Due blocchi distinti e variabili, cifrati dal modulo hardware dell'orologio.
-      const bytes = new Uint8Array(32)
-      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
-      const now = Date.now()
-      for (let i = 0; i < 6; i++) bytes[i] = Math.floor(now / Math.pow(256, i)) % 256
-      const secret = new Uint8Array(encryptKey(bytes))
-      if (secret.length !== 32) throw Error()
-      let seed = ''
-      for (let i = 0; i < secret.length; i++) seed += ('0' + secret[i].toString(16)).slice(-2)
-      this.pairSeed = seed
-      this.load({ method: 'pair', seed })
-    } catch {
-      this.message('Abbinamento', 'Cifratura non disponibile. Usa il QR manuale in Zepp.', () => this.load({ method: 'latest' }))
-    }
-  },
-
   load(request, poll = false) {
     this.reset()
     const epoch = this.epoch
@@ -187,7 +167,7 @@ Page(BasePage({
       clearTimeout(this.timer)
       if (!result) return fail(noReply)
       if (result.error) return fail(result.error)
-      if (probe) return result.state === 'pong' ? this.pair() : fail('Aggiorna T3 Watch in Zepp.')
+      if (probe) return result.state === 'pong' ? this.load({ method: 'pair', start: true }) : fail('Aggiorna T3 Watch in Zepp.')
       if (result.state === 'pair') {
         this.reset()
         this.keepAwake()
@@ -197,10 +177,7 @@ Page(BasePage({
         this.button('Verifica', 315, 254, () => this.load({ method: 'pair' }), true)
         return
       }
-      if (result.state === 'linked') {
-        this.pairSeed = null
-        return refresh()
-      }
+      if (result.state === 'linked') return refresh()
       this.chat = result
       if (result.state === 'running') {
         this.reset()

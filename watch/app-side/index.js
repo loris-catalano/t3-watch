@@ -6,7 +6,7 @@ AppSideService(BaseSideService({
   onRequest(req, res) {
     if (req.method === 'ping') return res(null, { state: 'pong' })
     const result = req.method === 'pair'
-      ? connect(req.seed, settingsLib, opts => fetch(opts))
+      ? connect(req.start, settingsLib, opts => fetch(opts))
       : exchange(req, settingsLib, opts => fetch(opts))
     result.then(
       result => res(null, result),
