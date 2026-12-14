@@ -31,8 +31,8 @@ Avvia un solo comando dalla cartella del progetto. Per provare senza dare comand
 | `npm run remoto -- --demo` | Prova del tunnel con eco del testo |
 
 1. Per una chat reale apri T3 sul Mac, scegli una conversazione libera e copia **Copy → Thread link**. Incolla il link nel terminale quando richiesto. Funziona anche l'ID. Verifica il titolo.
-2. Inquadra il **secondo QR** con la fotocamera del POCO e copia tutto il testo che inizia con `T3W1`. Usa un lettore QR che permetta di copiare il testo grezzo. Tienilo privato.
-3. In Zepp apri le impostazioni della mini app T3 Watch e incolla il testo in **Codice del Mac**. Salva e riapri la mini app sull'orologio.
+2. Tieni il POCO sul Wi-Fi del Mac durante l'abbinamento. Sul polso apri **T3 Watch → Collega Mac**. Se appare già la risposta della sessione precedente riapri la mini app dopo aver avviato il nuovo ponte.
+3. Scrivi nel Terminale del Mac le otto cifre mostrate dal tuo orologio, premi Invio e tocca **Verifica** sul polso entro due minuti. In modalità remota puoi ora passare alla rete mobile.
 4. Prova **Detta** con “Rispondi solo con ciao, senza usare strumenti”. Controlla la bozza e premi **Invia**. Se la dettatura di sistema non è disponibile o non riconosce l'italiano, usa **Scrivi**. Con **Modifica** puoi correggere prima di inviare.
 
 Lascia il Mac sveglio, T3 in esecuzione e il terminale aperto. Zepp deve poter usare Bluetooth e restare attivo sul POCO. Se si disconnette a schermo spento controlla le limitazioni della batteria per Zepp. La mini app aggiorna la risposta ogni 3,5 secondi mentre è aperta. Puoi chiuderla e riaprirla per leggere l'ultima risposta finché il ponte resta attivo. Non invia notifiche in background.
@@ -41,9 +41,13 @@ Lascia il Mac sveglio, T3 in esecuzione e il terminale aperto. Zepp deve poter u
 
 - Il ponte accetta prompt di massimo 1.000 unità UTF-16. Mostra fino a 3.500 caratteri della risposta. Il testo completo resta in T3. Se la chat è occupata, attendi prima di inviare. Per le autorizzazioni usa T3 sul POCO o sul Mac, poi premi **Aggiorna** sul polso.
 - La dettatura è gestita dal sistema Zepp. Il ponte riceve testo. Evita segreti nei prompt. Il destinatario è la chat scelta all'avvio, anche se cambi finestra sul Mac.
-- Il secondo QR contiene una chiave temporanea. Chi lo possiede può comandare l'agente in quella chat. Usa un solo telefono. Il codice resta nelle impostazioni di Zepp, viene invalidato alla chiusura del ponte e va sostituito a ogni riavvio. **Ctrl+C** ferma il ponte. Un lavoro già consegnato a T3 può continuare.
+- Il codice è valido per la sessione corrente. Ripeti l'abbinamento dopo aver riavviato il ponte. Conferma solo le cifre che leggi sul tuo orologio. Il Mac usa la porta 47864 sulla rete locale per l'abbinamento e il POCO salva la configurazione in Zepp. **Ctrl+C** ferma il ponte. Un lavoro già consegnato a T3 può continuare.
 - La modalità remota avvia una seconda istanza di cloudflared sulla porta locale 47863. Crea un indirizzo pubblico temporaneo. Le richieste e le risposte fra Zepp e il ponte usano XSalsa20-Poly1305 anche sul Wi-Fi. Il ponte controlla l'orario e scarta le repliche. Tieni data e ora automatiche su entrambi i dispositivi. I Quick Tunnel sono per prove, senza garanzia di continuità. Il ponte non cambia la configurazione di T3 Connect.
 - Se la rete cade dopo **Invia**, premi **Aggiorna** e verifica la chat prima di ripetere il prompt. Se manca il collegamento locale prova la modalità remota demo. Se non appare il QR remoto controlla che cloudflared sia disponibile nella cartella degli strumenti di T3 o nel PATH.
+
+## Se il collegamento non riesce
+
+L'indirizzo Wi-Fi del Mac viene incluso nella preview al momento della compilazione. Se cambia, rigenera la preview con `npm run installa`. Per usare un'altra interfaccia imposta `WATCH_INTERFACE` al posto di en0 durante la compilazione. Se l'app viene chiusa durante l'abbinamento, riavvia il ponte e riprova. Come alternativa, `WATCH_MANUAL=1 npm run demo` mostra il QR privato da cui copiare il testo completo nel campo manuale delle impostazioni di T3 Watch in Zepp. Non condividere il codice e non usarlo per una ricerca web.
 
 ## Verifica tecnica
 

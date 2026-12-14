@@ -1,3 +1,4 @@
+import { encryptKey } from '@zos/crypto'
 import { BasePage } from '@zeppos/zml/base-page'
 import * as ui from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
@@ -106,6 +107,23 @@ Page(BasePage({
     this.button(button, 315, 252, action, true)
   },
 
+  pair() {
+    try {
+      // Due blocchi distinti e variabili, cifrati dal modulo hardware dell'orologio.
+      const bytes = new Uint8Array(32)
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
+      const now = Date.now()
+      for (let i = 0; i < 6; i++) bytes[i] = Math.floor(now / Math.pow(256, i)) % 256
+      const secret = new Uint8Array(encryptKey(bytes))
+      if (secret.length !== 32) throw Error()
+      let seed = ''
+      for (let i = 0; i < secret.length; i++) seed += ('0' + secret[i].toString(16)).slice(-2)
+      this.load({ method: 'pair', seed })
+    } catch {
+      this.message('Abbinamento', 'Cifratura non disponibile. Usa il QR manuale in Zepp.', () => this.load({ method: 'latest' }))
+    }
+  },
+
   load(request, poll = false) {
     this.reset()
     const epoch = this.epoch
@@ -113,7 +131,11 @@ Page(BasePage({
     const refresh = () => this.load({ method: 'latest' })
     const fail = reason => {
       if (!active()) return
-      this.message('Connessione', reason, refresh, 'Aggiorna')
+      this.reset()
+      this.label('T3 Watch', 44, 250, 36, 25, mint)
+      this.label(reason, 96, 330, 142, 23, white, true)
+      this.button('Collega Mac', 247, 286, () => this.pair(), true)
+      this.button('Aggiorna', 327, 222, refresh)
     }
     this.label('T3  /  WATCH', 80, 260, 38, 22, mint)
     this.label(poll ? 'T3 sta lavorando…' : request.method === 'ask' ? 'Invio…' : 'Collegamento…',
@@ -123,6 +145,15 @@ Page(BasePage({
       if (!active()) return
       clearTimeout(this.timer)
       if (result.error) return fail(result.error)
+      if (result.state === 'pair') {
+        this.reset()
+        this.label('Scrivi sul Mac', 60, 278, 48, 25, mint)
+        this.label(result.code.slice(0, 4) + ' ' + result.code.slice(4), 130, 382, 84, 56)
+        this.label('Premi Invio nel Terminale, poi tocca Verifica', 219, 324, 76, 22, dim, true)
+        this.button('Verifica', 315, 254, () => this.load({ method: 'pair' }), true)
+        return
+      }
+      if (result.state === 'linked') return refresh()
       this.chat = result
       if (result.state === 'running') {
         this.reset()

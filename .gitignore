@@ -5,3 +5,5 @@ build/
 .DS_Store
 *.log
 .env*
+watch/app-side/host.js
+watch/shared/nacl.js
