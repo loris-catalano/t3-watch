@@ -27,14 +27,26 @@ Page(BasePage({
     } catch {}
   },
 
-  startScreen(note = 'Apri Zepp sul telefono') {
+  startScreen() {
     this.reset()
-    this.label('T3 WATCH   /   1.2.1', 42, 252, 38, 22, mint)
-    this.label(note, 86, 324, 76, 22, white, true)
-    this.button('Collega Mac', 174, 310, () => this.load({ method: 'ping' }), true, 0, 72)
-    this.button('Apri chat', 258, 292, () => this.load({ method: 'latest' }))
-    this.button('Prova voce', 332, 224, () => this.keyboard(true, '', true))
+    this.label('T3  /  WATCH', 60, 252, 38, 22, mint)
+    this.button('Nuova chat', 134, 330, () => this.load({ method: 'menu' }), true, 0, 92)
+    this.button('Ultima chat', 250, 300, () => this.load({ method: 'latest' }), false, 0, 72)
     this.keepAwake()
+  },
+
+  projects(list, index = 0) {
+    this.reset()
+    this.label('Progetto', 34, 220, 40, 24, mint)
+    list.slice(index, index + 3).forEach((project, i) => {
+      this.button(project.title.length > 22 ? project.title.slice(0, 21) + '…' : project.title, 92 + i * 74, 340, () => {
+        this.target = project
+        this.compose()
+      }, i === 0 && index === 0, 0, 64)
+    })
+    if (index > 0) this.button('<', 322, 88, () => this.projects(list, index - 3), false, -100)
+    this.button('Menu', 322, 100, () => this.startScreen())
+    if (index + 3 < list.length) this.button('>', 322, 88, () => this.projects(list, index + 3), false, 100)
   },
 
   onDestroy() {
@@ -66,18 +78,19 @@ Page(BasePage({
     }))
   },
 
-  home() {
+  // Senza progetto scelto il messaggio continua la chat mostrata.
+  compose() {
     this.reset()
-    this.label('T3  /  WATCH', 40, 240, 32, 22, mint)
-    this.label(this.chat.title, 78, 312, 60, 23, white, true)
+    this.label(this.target ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
+    this.label(this.target ? this.target.title : this.title, 78, 312, 60, 23, white, true)
     this.button('Detta', 153, 318, () => this.keyboard(true), true, 0, 80)
     this.button('Scrivi', 247, 318, () => this.keyboard(false), false, 0, 72)
-    this.button(this.chat.state === 'reply' ? 'Risposta' : 'Aggiorna', 334, 228,
-      () => this.load({ method: 'latest' }))
+    this.button('Menu', 334, 228, () => this.startScreen())
+    this.keepAwake()
   },
 
-  keyboard(voice, text = '', test = false) {
-    const unavailable = () => test ? this.startScreen('Dettatura non disponibile') : this.message('Input', 'Input non disponibile. Prova la tastiera o controlla Zepp.', () => this.home())
+  keyboard(voice, text = '') {
+    const unavailable = () => this.message('Input', voice ? 'Non ho sentito nulla. Riprova o usa Scrivi.' : 'Nessun testo inserito.', () => this.compose())
     try {
       const type = voice ? ui.inputType.VOICE : ui.inputType.CHAR
       if (type === undefined) return unavailable()
@@ -88,7 +101,6 @@ Page(BasePage({
           ui.deleteKeyboard()
           const value = typeof result?.data === 'string' ? result.data.trim() : ''
           if (!value) return unavailable()
-          if (test) return this.message('Solo prova', value, () => this.startScreen(), 'Chiudi')
           if (value.length > 1000) {
             return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', () => this.keyboard(false, value), 'Modifica')
           }
@@ -105,7 +117,7 @@ Page(BasePage({
     })
     const draw = index => {
       this.reset()
-      if (draft) this.button('Annulla', 24, 164, () => this.home(), false, 0, 50)
+      if (draft) this.button('Annulla', 24, 164, () => this.compose(), false, 0, 50)
       else this.label('Risposta', 32, 218, 34, 24, mint)
       this.label(pages[index], 86, 332, 168, 25, white, true)
       if (index > 0) this.button('<', 264, 88, () => draw(index - 1), false, -114)
@@ -113,9 +125,12 @@ Page(BasePage({
       if (index + 1 < pages.length) this.button('>', 264, 88, () => draw(index + 1), false, 114)
       if (draft) {
         this.button('Modifica', 339, 146, () => this.keyboard(false, text), false, -79)
-        this.button('Invia', 339, 146, () => this.load({ method: 'ask', ticket: this.chat.ticket, text }), true, 79)
+        this.button('Invia', 339, 146, () => this.load({
+          method: 'ask', ticket: this.ticket, text, project: this.target ? this.target.id : undefined
+        }), true, 79)
       } else {
-        this.button('Nuovo prompt', 340, 262, () => this.home(), true)
+        this.button('Menu', 339, 146, () => this.startScreen(), false, -79)
+        this.button('Rispondi', 339, 146, () => this.compose(), true, 79)
       }
     }
     draw(0)
@@ -129,66 +144,62 @@ Page(BasePage({
   },
 
   load(request, poll = false) {
-    this.reset()
+    // Durante l'attesa lo schermo resta fermo, senza sfarfallii.
+    if (poll) {
+      this.epoch++
+      clearTimeout(this.timer)
+    } else this.reset()
     const epoch = this.epoch
-    const probe = request.method === 'ping'
-    const pairing = request.method === 'pair'
     const active = () => !this.closed && this.epoch === epoch
-    const refresh = () => this.load({ method: 'latest' })
     const fail = reason => {
       if (!active()) return
       this.reset()
       this.label('T3 Watch', 44, 250, 36, 25, mint)
-      this.label(reason, 96, 330, 142, 23, white, true)
-      this.button('Collega Mac', 247, 286, () => this.load({ method: 'ping' }), true)
-      this.button('Aggiorna', 327, 222, refresh)
+      this.label(reason, 92, 334, 146, 23, white, true)
+      this.button('Riprova', 247, 286, () => this.load(request), true)
+      this.button('Menu', 327, 222, () => this.startScreen())
     }
-    const stage = probe ? '1 / 2   Zepp' : pairing ? '2 / 2   Mac' : 'T3 Watch'
-    const status = probe ? 'Verifica Bluetooth…' : pairing ? 'Zepp risponde. Attendo il Mac…'
-      : poll ? 'T3 sta lavorando…' : request.method === 'ask' ? 'Invio…' : 'Apro la chat…'
-    this.label(stage, 76, 274, 42, 25, mint)
-    this.label(status, 153, 344, 110, 27, white, true)
-    this.button('Menu', 310, 208, () => this.startScreen())
-    if (probe || pairing) this.keepAwake()
-    const timeout = probe ? 6500 : 14000
-    const noReply = probe ? 'Zepp non risponde. Apri Zepp sul POCO e riprova.'
-      : pairing ? 'Zepp collegato. Controlla Wi-Fi e ponte sul Mac.'
-      : 'Nessuna risposta. Controlla Zepp e il Mac, poi aggiorna.'
+    if (!poll) {
+      this.label(request.method === 'ask' ? 'Invio…' : 'Un attimo…', 153, 344, 110, 29, white, true)
+      this.button('Menu', 310, 208, () => this.startScreen())
+      this.keepAwake()
+    }
+    const noReply = 'Nessuna risposta. Apri Zepp sul telefono e riprova.'
     let job
     try {
-      if (probe && connectStatus() === false) return fail('Bluetooth scollegato. Riconnetti il POCO a Zepp.')
-      this.timer = setTimeout(() => fail(noReply), timeout)
-      job = this.request(request, { timeout: timeout - 1000 })
+      if (connectStatus() === false) return fail('Bluetooth scollegato. Apri Zepp sul telefono.')
+      this.timer = setTimeout(() => fail(noReply), 15000)
+      job = this.request(request, { timeout: 14000 })
     } catch {
-      return fail('Zepp non avviato. Riapri la mini app e riprova.')
+      return fail('Zepp non avviato. Riapri T3 Watch.')
     }
     job.then(result => {
       if (!active()) return
       clearTimeout(this.timer)
       if (!result) return fail(noReply)
       if (result.error) return fail(result.error)
-      if (probe) return result.state === 'pong' ? this.load({ method: 'pair', start: true }) : fail('Aggiorna T3 Watch in Zepp.')
-      if (result.state === 'pair') {
-        this.reset()
-        this.keepAwake()
-        this.label('Scrivi sul Mac', 60, 278, 48, 25, mint)
-        this.label(result.code.slice(0, 4) + ' ' + result.code.slice(4), 130, 382, 84, 56)
-        this.label('Premi Invio nel Terminale, poi tocca Verifica', 219, 324, 76, 22, dim, true)
-        this.button('Verifica', 315, 254, () => this.load({ method: 'pair' }), true)
-        return
+      this.ticket = result.ticket
+      if (result.state === 'menu') return this.projects(result.projects)
+      if (result.state === 'none') {
+        return this.message('Nessuna chat', 'Apri prima una nuova chat.', () => this.startScreen(), 'Menu')
       }
-      if (result.state === 'linked') return refresh()
-      this.chat = result
+      // Da qui in poi si continua la chat mostrata.
+      this.target = null
+      this.title = result.title
+      const refresh = () => this.load({ method: 'latest' })
       if (result.state === 'running') {
-        this.reset()
-        this.label('T3  /  WATCH', 80, 260, 38, 22, mint)
-        this.label('T3 sta lavorando…', 174, 360, 92, 29)
-        this.label('Puoi riaprire l’app più tardi', 280, 336, 50, 20, dim, true)
+        if (!poll) {
+          this.reset()
+          this.label('T3  /  WATCH', 80, 260, 38, 22, mint)
+          this.label('T3 sta lavorando…', 154, 360, 60, 29)
+          this.label('Puoi chiudere e tornare da Ultima chat', 218, 350, 70, 20, dim, true)
+          this.button('Menu', 310, 208, () => this.startScreen())
+        }
+        this.keepAwake()
         this.timer = setTimeout(() => this.load({ method: 'latest' }, true), 3500)
       } else if (result.state === 'reply') this.read(result.text, false)
-      else if (result.state === 'waiting') this.message('Apri T3 Code', result.text, refresh, 'Aggiorna')
-      else if (result.state === 'blocked') this.message('T3 Code', result.text, () => this.home(), 'Chiudi')
-      else this.home()
+      else if (result.state === 'waiting') this.message('Conferma', result.text, refresh, 'Aggiorna')
+      else this.message('T3 Code', result.text, () => this.startScreen(), 'Menu')
     }).catch(() => fail(noReply))
   }
 }))

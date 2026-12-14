@@ -1,9 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
-import { createInterface } from 'node:readline/promises'
 import qr from 'qrcode-terminal'
-import { chooseHost } from './lan.js'
+import { wifiAddress } from './host.js'
 
 export function roundPackage(dir = 'watch/dist') {
   const file = readdirSync(dir).filter(name => name.endsWith('.zab')).sort().pop()
@@ -38,14 +37,13 @@ export function installer(pkg) {
 }
 
 if (import.meta.main) {
-  const pkg = roundPackage()
-  const rl = createInterface({ input: process.stdin, output: process.stdout })
-  const host = await chooseHost(rl).finally(() => rl.close())
-  const server = installer(pkg)
+  const host = wifiAddress()
+  if (!host) throw new Error('Collega il Mac al Wi-Fi e riprova.')
+  const server = installer(roundPackage())
   server.listen(0, host, () => {
-    console.log('Apri Zepp → Modalità sviluppatore → Scansiona → Mini Program. QR valido 10 minuti.')
     qr.generate('zpkd1://' + host + ':' + server.address().port + '/dist/T3-Watch.zip', { small: true })
-    console.log('Dopo l’installazione premi Ctrl+C.')
-    setTimeout(() => server.close(), 600000).unref()
+    console.log('In Zepp: Modalità sviluppatore → Scansiona → Mini Program. QR valido 10 minuti.')
+    console.log('Quando T3 Watch è sull’orologio premi Ctrl+C. Non serve altro.')
+    setTimeout(() => process.exit(), 600000).unref()
   })
 }

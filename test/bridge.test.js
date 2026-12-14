@@ -1,15 +1,17 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { randomBytes, randomUUID } from 'node:crypto'
-import { once, EventEmitter } from 'node:events'
-import { setImmediate } from 'node:timers/promises'
-import { t3Agent } from '../bridge/t3.js'
-import { conversation } from '../bridge/conversation.js'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { chatStore, loadKey } from '../bridge/config.js'
+import { session } from '../bridge/session.js'
 import { watchServer } from '../bridge/server.js'
+import { installer } from '../bridge/install.js'
 import { exchange } from '../watch/app-side/client.js'
 import { seal } from '../watch/shared/wire.js'
-import { quickTunnel } from '../bridge/tunnel.js'
-import { installer } from '../bridge/install.js'
+import { fakeT3, memory } from './fake.js'
 
 async function local(t, server) {
   server.listen(0, '127.0.0.1')
@@ -18,127 +20,118 @@ async function local(t, server) {
   return 'http://127.0.0.1:' + server.address().port
 }
 
-test('Zepp → HTTP cifrato → CLI simulata → risposta, senza doppio invio', async t => {
-  const id = randomUUID()
+function phone() {
+  return { getItem(k) { return this[k] }, setItem(k, v) { this[k] = v } }
+}
+
+const send = async ({ url, ...opts }) => ({ body: await (await fetch(url, opts)).text() })
+
+test('nuova chat dal polso, risposta e messaggio successivo nella stessa chat', async t => {
+  const fake = fakeT3()
   const key = randomBytes(32).toString('hex')
-  const prompt = 'È pronto?\n--help $(echo esegui) 😃'
-  let sends = 0
-  const agent = t3Agent(id, async (args, input) => {
-    if (args[0] === 'show') return { thread: { threadId: id, status: 'idle' } }
-    sends++
-    assert.deepEqual(args, ['send', '--wait', '--json', id, '-'])
-    assert.equal(input, prompt)
-    return { threadId: id, status: 'completed', reply: 'Sì, è pronto! 🎉' }
-  })
-  const handle = conversation(agent, 'Prova')
-  const url = await local(t, watchServer(key, handle))
-  const storage = {
-    mac: 'T3W1 ' + url + ' ' + key,
-    getItem(k) { return this[k] }, setItem(k, v) { this[k] = v }
-  }
-  let packet
-  async function send({ url, ...opts }) {
-    assert.ok(!opts.body.includes('esegui'))
-    packet = opts
-    const response = await fetch(url, opts)
-    assert.equal(response.status, 200)
-    return { body: sends ? await response.text() : await response.json() }
-  }
-  const ask = req => exchange(req, storage, send)
+  const url = await local(t, watchServer(key, session(fake.agent, memory())))
+  const storage = phone()
+  const ask = req => exchange(req, { urls: ['http://127.0.0.1:1', url], key }, storage, send)
+  assert.equal((await ask({ method: 'latest' })).state, 'none')
+  assert.equal(storage.url, url)
+  const menu = await ask({ method: 'menu' })
+  assert.deepEqual(menu.projects.map(p => p.title), ['brain', 'Senza progetto'])
+  const text = 'È pronto?\n--help $(echo esegui) 😃'
+  const sent = await ask({ method: 'ask', ticket: menu.ticket, project: 'p1', text })
+  assert.equal(sent.state, 'running')
+  const start = fake.calls.find(c => c.args[0] === 'start')
+  assert.equal(start.input, text)
+  assert.deepEqual(start.args, ['start', '--json', '--generate-title', '--provider', 'claudeAgent', '--model', 'm1', '--option', 'effort=medium', 'p1', '-'])
+  fake.reply('mcp:0', 'Sì, è pronto! 🎉')
   const first = await ask({ method: 'latest' })
-  assert.equal(first.title, 'Prova')
-  const req = { method: 'ask', ticket: first.ticket, text: prompt }
-  assert.equal((await ask(req)).state, 'running')
-  assert.equal((await fetch(url + '/watch', packet)).status, 409)
-  assert.equal((await ask(req)).text, 'Sì, è pronto! 🎉')
-  assert.ok((await ask({ ...req, text: 'altro' })).error)
-  assert.equal((await ask({ method: 'latest' })).state, 'reply')
-  assert.equal(sends, 1)
+  assert.equal(first.text, 'Sì, è pronto! 🎉')
+  // La risposta precedente non deve riapparire mentre lavora al nuovo messaggio.
+  assert.equal((await ask({ method: 'ask', ticket: first.ticket, text: 'continua' })).state, 'running')
+  fake.reply('mcp:0', 'Fatto')
+  assert.equal((await ask({ method: 'latest' })).text, 'Fatto')
+  assert.equal(fake.count('start'), 1)
+  assert.equal(fake.count('send'), 1)
 })
 
-test('rifiuta chiave sbagliata, pacchetti scaduti e modificati', async t => {
+test('una richiesta ripetuta apre una sola chat', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent, memory())
+  const { ticket } = await handle({ method: 'menu' })
+  const req = { method: 'ask', ticket, project: 'p1', text: 'ciao' }
+  const replies = await Promise.all([handle(req), handle(req)])
+  assert.ok(replies.every(r => r.state === 'running'))
+  assert.equal((await handle(req)).state, 'running')
+  assert.ok((await handle({ ...req, text: 'altro' })).error)
+  assert.equal(fake.count('start'), 1)
+})
+
+test('se T3 è chiuso si può riprovare, se l’esito è incerto no', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent, memory())
+  const { ticket } = await handle({ method: 'menu' })
+  const req = { method: 'ask', ticket, project: 'p1', text: 'ciao' }
+  fake.fail = new Error('T3 chiuso')
+  assert.match((await handle(req)).error, /riprova/)
+  fake.fail = Object.assign(new Error('timeout'), { uncertain: true })
+  assert.match((await handle(req)).error, /incerto/)
+  fake.fail = null
+  assert.match((await handle(req)).error, /incerto/)
+  assert.equal(fake.count('start'), 2)
+})
+
+test('nessun invio su chat occupata, in attesa di conferma o progetto sconosciuto', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent, memory({ id: 'mcp:0' }))
+  fake.threads.set('mcp:0', { title: 'x', status: 'running', run: 1, messages: [] })
+  for (const status of ['running', 'waiting']) {
+    fake.threads.get('mcp:0').status = status
+    const { ticket, state } = await handle({ method: 'latest' })
+    assert.equal(state, status)
+    assert.ok((await handle({ method: 'ask', ticket, text: 'ciao' })).error)
+  }
+  const { ticket } = await handle({ method: 'menu' })
+  assert.ok((await handle({ method: 'ask', ticket, project: 'altro', text: 'ciao' })).error)
+  assert.ok((await handle({ method: 'ask', ticket, project: 'p1', text: 'x'.repeat(1001) })).error)
+  assert.equal(fake.count('send') + fake.count('start'), 0)
+})
+
+test('rifiuta chiave sbagliata, pacchetti scaduti, modificati e ripetuti', async t => {
   const key = randomBytes(32).toString('hex')
-  let called = false
-  const url = await local(t, watchServer(key, () => { called = true }))
-  for (const kind of ['wrong', 'expired', 'changed']) {
+  let called = 0
+  const url = await local(t, watchServer(key, () => { called++; return {} }))
+  const packet = (k, now, extra = '') => {
     const nonce = randomBytes(23).toString('hex')
-    const data = seal(kind === 'wrong' ? randomBytes(32).toString('hex') : key, nonce, {
-      now: kind === 'expired' ? 1000 : Date.now(), request: { method: 'latest' }
-    }) + (kind === 'changed' ? 'ff' : '')
-    const response = await fetch(url + '/watch', { method: 'POST', body: JSON.stringify({ nonce, data }) })
-    assert.ok(response.status >= 400)
+    return JSON.stringify({ nonce, data: seal(k, nonce, { now, request: { method: 'menu' } }) + extra })
   }
-  assert.equal(called, false)
+  const post = async body => (await fetch(url + '/watch', { method: 'POST', body })).status
+  assert.ok(await post(packet(randomBytes(32).toString('hex'), Date.now())) >= 400)
+  assert.ok(await post(packet(key, 1000)) >= 400)
+  assert.ok(await post(packet(key, Date.now(), 'ff')) >= 400)
+  assert.equal(called, 0)
+  const valid = packet(key, Date.now())
+  assert.equal(await post(valid), 200)
+  assert.equal(await post(valid), 409)
+  assert.equal(called, 1)
 })
 
-test('nessun invio su richiesta di approvazione o chat occupata', async () => {
-  for (const thread of [{ status: 'running' }, { status: 'idle', pendingRequestCount: 1 }]) {
-    let calls = 0
-    const handle = conversation({ inspect: () => thread, send() { calls++ } }, 'Test')
-    const latest = () => handle({ method: 'latest' })
-    handle({ method: 'ask', ticket: latest().ticket, text: 'continua' })
-    await setImmediate()
-    assert.equal(latest().state, 'blocked')
-    assert.equal(calls, 0)
-  }
+test('Mac spento: messaggio chiaro anche se la rete non risponde mai', async () => {
+  const result = await exchange({ method: 'menu' }, { urls: ['http://a', 'http://b'], key: 'a'.repeat(64) },
+    phone(), () => new Promise(() => {}), 20)
+  assert.match(result.error, /non raggiungibile/)
 })
 
-test('nessuna esecuzione parallela o riuso di ticket dopo riavvio', async () => {
-  const agent = { inspect: () => ({ status: 'idle' }), send: () => new Promise(() => {}) }
-  const handle = conversation(agent, 'Test')
-  const ask = { method: 'ask', text: 'ciao', ticket: handle({ method: 'latest' }).ticket }
-  const next = handle(ask)
-  assert.equal(next.state, 'running')
-  assert.ok(handle({ ...ask, ticket: next.ticket }).error)
-  assert.ok(conversation(agent, 'Test')(ask).error)
-  assert.ok(handle({ ...ask, text: 'x'.repeat(1001) }).error)
-})
-
-test('il tunnel dedicato espone solo il ponte locale e si ferma una volta', () => {
-  const child = new EventEmitter()
-  child.stderr = new EventEmitter()
-  let stops = 0
-  let url
-  child.kill = () => { child.emit('exit') }
-  const stop = quickTunnel(47863, endpoint => { url = endpoint }, () => { stops++ }, (_, args) => {
-    assert.deepEqual(args, ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:47863'])
-    return child
-  })
-  child.stderr.emit('data', 'URL https://esempio.tryclou')
-  child.stderr.emit('data', 'dflare.com |')
-  assert.equal(url, 'https://esempio.trycloudflare.com')
-  stop()
-  assert.equal(stops, 1)
+test('chiave e ultima chat restano dopo un riavvio', t => {
+  const dir = mkdtempSync(join(tmpdir(), 't3w-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  assert.equal(loadKey(dir), loadKey(dir))
+  assert.equal(statSync(join(dir, 'key')).mode & 0o777, 0o600)
+  assert.equal(chatStore(dir).load(), null)
+  chatStore(dir).save({ id: 'mcp:1' })
+  assert.deepEqual(chatStore(dir).load(), { id: 'mcp:1' })
 })
 
 test('il QR di installazione serve un solo archivio', async t => {
   const url = await local(t, installer(Buffer.from('zip')))
-  assert.equal((await fetch(url + '/package.json')).status, 404)
-  const result = await fetch(url + '/dist/T3-Watch.zip')
-  assert.equal(result.headers.get('content-type'), 'application/zip')
-  assert.equal(await result.text(), 'zip')
-})
-
-test('dopo una conferma in T3 recupera solo la risposta del turno originale', async () => {
-  const id = randomUUID()
-  const runId = randomUUID()
-  let approved = false
-  const agent = t3Agent(id, async ([cmd]) => {
-    if (cmd === 'send') return { threadId: id, status: 'waiting', runId }
-    return {
-      thread: { threadId: id, status: approved ? 'completed' : 'idle', latestRunId: runId },
-      messages: [
-        { runId, role: 'assistant', text: 'Finito' },
-        { runId: randomUUID(), role: 'assistant', text: 'Altro' }
-      ]
-    }
-  })
-  const handle = conversation(agent, 'Prova')
-  const ticket = handle({ method: 'latest' }).ticket
-  handle({ method: 'ask', ticket, text: 'esegui i test' })
-  await setImmediate()
-  assert.ok(handle({ method: 'ask', ticket, text: 'sì' }).error)
-  approved = true
-  const result = await handle({ method: 'latest' })
-  assert.equal(result.text, 'Finito')
+  assert.equal(await (await fetch(url + '/dist/T3-Watch.zip')).text(), 'zip')
+  assert.equal((await fetch(url + '/altro')).status, 404)
 })

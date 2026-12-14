@@ -31,11 +31,12 @@ function simulatedWatch() {
     Page: p => { page = p },
     clearTimeout: () => { next = null }, setTimeout: fn => { next = fn }
   })
+  const projects = ['brain', 'Talmur', 'Personal Finance', 'core', 'Senza progetto'].map((title, i) => ({ id: 'p' + i, title }))
   page.request = async request => {
     requests.push(request)
-    if (request.method === 'ask') return { state: 'running' }
-    if (requests.length > 1) return { state: 'reply', text: 'risposta '.repeat(24) }
-    return { state: 'ready', title: 'Esempio', ticket: 'ok' }
+    if (request.method === 'menu') return { state: 'menu', ticket: 'uno', projects }
+    if (request.method === 'ask') return { state: 'running', title: 'Esempio', ticket: 'due' }
+    return { state: 'reply', title: 'Esempio', ticket: 'due', text: 'risposta '.repeat(24) }
   }
   return {
     page, requests, texts: () => [...widgets].map(item => item.text),
@@ -55,37 +56,48 @@ function simulatedWatch() {
   }
 }
 
-test('dettatura, modifica, conferma, polling e pagine su quadrante 466', async () => {
+test('nuova chat, dettatura, modifica, risposta e seguito su quadrante 466', async () => {
   const watch = simulatedWatch()
+  // encryptKey blocca il firmware di Active 2 e riavvia l'orologio.
+  assert.doesNotMatch(readFileSync(new URL('../watch/page/index.js', import.meta.url), 'utf8'), /@zos\/crypto/)
   watch.page.build()
+  watch.verifyRound()
   assert.equal(watch.requests.length, 0)
-  watch.click('Apri chat')
-  await setImmediate()
+  watch.click('Nuova chat')
   watch.verifyRound()
-  watch.click('Detta')
-  assert.equal(watch.keyboard().inputType, 4)
-  watch.keyboard().onComplete(null, { data: 'prova' })
-  watch.verifyRound()
-  assert.equal(watch.requests.length, 1)
-  watch.click('Modifica')
-  assert.equal(watch.keyboard().text, 'prova')
-  watch.keyboard().onComplete(null, { data: 'modificato' })
-  watch.click('Invia')
-  await setImmediate()
-  assert.equal(watch.requests[1].text, 'modificato')
-  assert.equal(watch.requests[1].ticket, 'ok')
-  watch.tick()
   await setImmediate()
   watch.verifyRound()
   watch.click('>')
   watch.verifyRound()
   watch.click('<')
-  watch.click('Nuovo prompt')
+  watch.click('Talmur')
+  watch.verifyRound()
+  watch.click('Detta')
+  assert.equal(watch.keyboard().inputType, 4)
+  watch.keyboard().onComplete(null, { data: 'prova' })
+  watch.verifyRound()
+  watch.click('Modifica')
+  assert.equal(watch.keyboard().text, 'prova')
+  watch.keyboard().onComplete(null, { data: 'modificato' })
+  watch.click('Invia')
+  await setImmediate()
+  assert.equal(JSON.stringify(watch.requests[1]), JSON.stringify({ method: 'ask', ticket: 'uno', text: 'modificato', project: 'p1' }))
+  watch.verifyRound()
+  watch.tick()
+  assert.ok(watch.texts().includes('T3 sta lavorando…'))
+  await setImmediate()
+  watch.verifyRound()
+  watch.click('>')
+  watch.verifyRound()
+  // Il seguito va nella stessa chat, senza progetto.
+  watch.click('Rispondi')
+  watch.verifyRound()
   watch.click('Scrivi')
   assert.equal(watch.keyboard().inputType, 2)
-  watch.keyboard().onComplete(null, { data: 'annulla' })
-  watch.click('Annulla')
-  assert.equal(watch.requests.filter(r => r.method === 'ask').length, 1)
+  watch.keyboard().onComplete(null, { data: 'continua' })
+  watch.click('Invia')
+  assert.equal(watch.requests.at(-1).ticket, 'due')
+  assert.equal(watch.requests.at(-1).project, undefined)
   watch.page.onDestroy()
 })
 
@@ -98,52 +110,27 @@ test('anche codice, righe e caratteri Unicode si ricompongono senza perdite', ()
   }
 })
 
-test('abbinamento dal polso senza aprire le impostazioni del telefono', async () => {
-  const watch = simulatedWatch()
-  let paired = false
-  watch.page.request = async request => {
-    if (request.method === 'ping') return { state: 'pong' }
-    if (request.method === 'latest') return paired ? { state: 'ready', title: 'Prova' } : { error: 'Collega il Mac' }
-    if (request.start) {
-      return { state: 'pair', code: '12345678' }
-    }
-    paired = true
-    return { state: 'linked' }
-  }
-  // encryptKey blocca il firmware di Active 2 e riavvia l'orologio.
-  assert.doesNotMatch(readFileSync(new URL('../watch/page/index.js', import.meta.url), 'utf8'), /from '@zos\/crypto'/)
-  watch.page.build()
-  await setImmediate()
-  watch.verifyRound()
-  watch.click('Collega Mac')
-  await setImmediate()
-  watch.verifyRound()
-  watch.click('Verifica')
-  await setImmediate()
-  watch.click('Detta')
-  assert.equal(watch.keyboard().inputType, 4)
-  watch.page.onDestroy()
-})
-
-test('senza telefono il menu resta accessibile e la voce funziona in locale', async () => {
+test('errori: si può riprovare o tornare al menu, e una risposta tardiva non disturba', async () => {
   const watch = simulatedWatch()
   let resolve
   watch.page.request = () => new Promise(ok => { resolve = ok })
   watch.page.build()
   assert.equal(watch.page.bright, 60000)
-  watch.verifyRound()
-  watch.click('Collega Mac')
-  assert.ok(watch.texts().includes('1 / 2   Zepp'))
+  watch.click('Nuova chat')
   watch.tick()
-  assert.ok(watch.texts().some(text => text.includes('Zepp non risponde')))
-  watch.click('Collega Mac')
-  watch.click('Menu')
-  resolve({ state: 'pong' })
-  await setImmediate()
-  watch.click('Prova voce')
-  watch.keyboard().onComplete(null, { data: 'Ciao mondo' })
-  assert.ok(watch.texts().includes('Ciao mondo'))
-  watch.click('Chiudi')
+  assert.ok(watch.texts().some(text => text.includes('Apri Zepp')))
   watch.verifyRound()
+  watch.click('Riprova')
+  watch.click('Menu')
+  resolve({ state: 'menu', projects: [], ticket: 'x' })
+  await setImmediate()
+  assert.ok(watch.texts().includes('Ultima chat'))
+  for (const answer of [{ state: 'none' }, { state: 'waiting', title: 'x', text: 'Rispondi da T3' }, { error: 'Mac non raggiungibile.' }]) {
+    watch.click('Ultima chat')
+    resolve(answer)
+    await setImmediate()
+    watch.verifyRound()
+    watch.page.startScreen()
+  }
   watch.page.onDestroy()
 })
