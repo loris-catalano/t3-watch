@@ -3,7 +3,7 @@ import { seal, open } from '../shared/wire.js'
 export async function exchange(request, storage, send) {
   const config = (storage.getItem('mac') || '').trim()
   const match = /^T3W1 (https?:\/\/[a-zA-Z0-9.-]+(?::\d+)?) ([0-9a-f]{64})$/.exec(config)
-  if (!match) return { error: 'Incolla il codice del Mac nelle impostazioni di T3 Watch in Zepp.' }
+  if (!match) return { error: 'Avvia il ponte sul Mac, poi tocca Collega Mac.' }
   const [, url, key] = match
   const now = Date.now()
   const counter = Math.max(now, Number(storage.getItem('counter') || 0) + 1)

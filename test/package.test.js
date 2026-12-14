@@ -1,3 +1,4 @@
+import { pairingServer } from '../bridge/pair.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
@@ -53,17 +54,41 @@ test('il pacchetto installabile include Active 2 e il servizio Zepp compilato pa
   })
   settingsPage.build({ settingsStorage: storage })
   field.onChange('T3W1 http://127.0.0.1:' + api.address().port + ' ' + key)
+  const config = storage.mac
+  delete storage.mac
+  let confirm, expected
+  const pair = pairingServer(config, code => new Promise(resolve => {
+    expected = code
+    confirm = resolve
+  }))
+  pair.listen(0, '127.0.0.1')
+  await once(pair, 'listening')
+  t.after(() => pair.close())
   runInNewContext(read(side, 'app-side.js').toString(), {
     Buffer, setTimeout, clearTimeout, setInterval, clearInterval,
     console, transferFile: {}, messaging: {}, Logger: { getLogger: () => console },
     settings: { settingsStorage: storage },
     AppSideService(s) { service = s },
     async fetch({ url, ...opts }) {
+      if (url.endsWith('/pair')) url = 'http://127.0.0.1:' + pair.address().port + '/pair'
       return { body: await (await fetch(url, opts)).text() }
     }
   })
   const call = req => new Promise((resolve, reject) =>
     service.onRequest(req, (e, data) => e ? reject(e) : resolve(data)))
+  const first = await call({ method: 'pair', seed: randomBytes(32).toString('hex') })
+  assert.equal(first.state, 'pair', first.error)
+  assert.equal(first.code, expected)
+  assert.match(first.code, /^[0-9]{8}$/)
+  assert.equal(storage.mac, undefined)
+  confirm(false)
+  const second = await call({ method: 'pair', seed: randomBytes(32).toString('hex') })
+  assert.equal(second.code, expected)
+  assert.equal(storage.mac, undefined)
+  assert.equal((await call({ method: 'pair' })).state, 'pair')
+  confirm(true)
+  assert.equal((await call({ method: 'pair' })).state, 'linked')
+  assert.equal(storage.mac, config)
   const { ticket } = await call({ method: 'latest' })
   assert.ok(ticket)
   assert.equal((await call({ method: 'ask', ticket, text: 'caffè' })).state, 'running')

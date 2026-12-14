@@ -24,7 +24,7 @@ function simulatedWatch() {
   }
   const source = readFileSync(new URL('../watch/page/index.js', import.meta.url), 'utf8')
   runInNewContext(source.replace(/^import .*$/gm, ''), {
-    ui, paginate, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
+    ui, paginate, encryptKey: input => input.buffer, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
     Page: p => { page = p },
     clearTimeout: () => { next = null }, setTimeout: fn => { next = fn }
   })
@@ -91,4 +91,29 @@ test('anche codice, righe e caratteri Unicode si ricompongono senza perdite', ()
     assert.equal(pages.join(''), text)
     assert.ok(pages.every(p => p.isWellFormed()))
   }
+})
+
+test('abbinamento dal polso senza aprire le impostazioni del telefono', async () => {
+  const watch = simulatedWatch()
+  let paired = false
+  watch.page.request = async request => {
+    if (request.method === 'latest') return paired ? { state: 'ready', title: 'Prova' } : { error: 'Collega il Mac' }
+    if (request.seed) {
+      assert.match(request.seed, /^[a-f0-9]{64}$/)
+      return { state: 'pair', code: '12345678' }
+    }
+    paired = true
+    return { state: 'linked' }
+  }
+  watch.page.build()
+  await setImmediate()
+  watch.verifyRound()
+  watch.click('Collega Mac')
+  await setImmediate()
+  watch.verifyRound()
+  watch.click('Verifica')
+  await setImmediate()
+  watch.click('Detta')
+  assert.equal(watch.keyboard().inputType, 4)
+  watch.page.onDestroy()
 })
