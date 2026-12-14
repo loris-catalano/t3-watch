@@ -52,7 +52,7 @@ async function start() {
           }
           console.log('Codice errato. Controlla il polso.')
         }
-        console.log('Riapri T3 Watch e premi Collega Mac per ottenere un nuovo codice.')
+        console.log('Premi Collega Mac sul polso per ottenere un nuovo codice.')
         return false
       } finally { input.close() }
     })

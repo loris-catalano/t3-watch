@@ -47,9 +47,9 @@ Lascia il Mac sveglio, T3 in esecuzione e il terminale aperto. Zepp deve poter u
 
 ## Se il collegamento non riesce
 
-La versione 1.2 apre subito il menu e chiede all'orologio di tenere acceso lo schermo per 60 secondi. Il primo passaggio verifica il Bluetooth e il servizio di Zepp sul POCO. Se si ferma su **1 / 2 Zepp**, tieni Zepp in primo piano e verifica la connessione dell'orologio. Se si ferma su **2 / 2 Mac**, il telefono ha risposto. Verifica Wi-Fi e ponte sul Mac. Puoi usare **Menu** per tornare indietro.
+La versione 1.2.1 corregge il riavvio dell'orologio dopo **Collega Mac**, causato dal modulo crittografico di Zepp OS. L'app apre subito il menu e chiede all'orologio di tenere acceso lo schermo per 60 secondi. Il primo passaggio verifica il Bluetooth e il servizio di Zepp sul POCO. Se si ferma su **1 / 2 Zepp**, tieni Zepp in primo piano e verifica la connessione dell'orologio. Se si ferma su **2 / 2 Mac**, il telefono ha risposto. Verifica Wi-Fi e ponte sul Mac. Puoi usare **Menu** per tornare indietro.
 
-L'indirizzo Wi-Fi del Mac viene incluso nella preview al momento della compilazione. Se cambia, rigenera la preview con `npm run installa`. Per usare un'altra interfaccia imposta `WATCH_INTERFACE` al posto di en0 durante la compilazione. Se l'app viene chiusa durante l'abbinamento, riavvia il ponte e riprova. Come alternativa, `WATCH_MANUAL=1 npm run demo` mostra il QR privato da cui copiare il testo completo nel campo manuale delle impostazioni di T3 Watch in Zepp. Non condividere il codice e non usarlo per una ricerca web.
+L'indirizzo Wi-Fi del Mac viene incluso nella preview al momento della compilazione. Se cambia, rigenera la preview con `npm run installa`. Per usare un'altra interfaccia imposta `WATCH_INTERFACE` al posto di en0 durante la compilazione. Se l'app si chiude durante l'abbinamento, riaprila e tocca di nuovo **Collega Mac**. Ritrovi lo stesso codice. Dopo aver reinstallato l'app riavvia il ponte. Come alternativa, `WATCH_MANUAL=1 npm run demo` mostra il QR privato da cui copiare il testo completo nel campo manuale delle impostazioni di T3 Watch in Zepp. Non condividere il codice e non usarlo per una ricerca web.
 
 ## Verifica tecnica
 
