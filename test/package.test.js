@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { once, EventEmitter } from 'node:events'
@@ -11,6 +11,13 @@ import { watchServer } from '../bridge/server.js'
 import { session } from '../bridge/session.js'
 import { key, urls } from '../watch/app-side/host.js'
 import { fakeT3, memory } from './fake.js'
+
+test('la versione è la stessa ovunque', () => {
+  const json = name => JSON.parse(readFileSync(new URL('../' + name, import.meta.url), 'utf8'))
+  const { version } = json('package.json')
+  assert.equal(json('watch/app.json').app.version.name, version)
+  assert.equal(json('package-lock.json').version, version)
+})
 
 test('il pacchetto installabile include Active 2 e il servizio Zepp compilato parla col ponte', async t => {
   const dir = mkdtempSync(join(tmpdir(), 't3w-'))
