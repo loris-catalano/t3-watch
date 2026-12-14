@@ -196,14 +196,21 @@ export function sender({ request, onText, onFail }) {
   let sent = 0
   let best = 0
   let tries = 0
+  let restarts = 0
   let ms = 0
   let sends = 0
   let busy = false
   let closed = false
-  let total, stats, timer
+  let total, stats, timer, answer
+
+  // Un errore può arrivare a ripresa aperta: si mostra solo alla fine.
+  function reply() {
+    closed = true
+    onText(answer.text, answer.error)
+  }
 
   function next() {
-    if (busy || closed) return
+    if (busy || closed || answer) return
     let bytes
     try { bytes = slice(sent, chunk) } catch { return failed() }
     const end = !!stats && sent + bytes.length >= total
@@ -221,14 +228,17 @@ export function sender({ request, onText, onFail }) {
     if (end) piece.stats = { ...stats, ms, sends }
     Promise.resolve().then(() => request(piece)).then(done(result => {
       if (result && result.state === 'draft') {
-        closed = true
-        return onText(result.text, result.error)
+        answer = result
+        return stats && reply()
       }
       if (!result || result.state !== 'audio') return failed(result && result.error)
       const waiting = end && result.next === total
+      // Il ponte ha dimenticato la ripresa: i pezzi rimandati contano di nuovo
+      // come progressi, ma poche volte, altrimenti non si finirebbe mai.
+      if (!waiting && result.next < sent && restarts++ < 3) best = result.next
       sent = waiting ? sent : result.next
       if (sent > best || waiting) tries = 0
-      else if (++tries > 3) return onFail()
+      else if (++tries > 3) return failed()
       best = Math.max(best, sent)
       next()
     }), done(() => failed()))
@@ -237,7 +247,7 @@ export function sender({ request, onText, onFail }) {
   // Durante la ripresa si ritenta con calma; dopo, al secondo errore si avvisa.
   function failed(error) {
     if (stats && ++tries >= 2) {
-      tries = 0
+      tries = restarts = 0
       return onFail(error)
     }
     busy = true
@@ -249,8 +259,9 @@ export function sender({ request, onText, onFail }) {
     end(result, bytes) {
       stats = result
       total = bytes
-      tries = 0
-      next()
+      tries = restarts = 0
+      if (answer) reply()
+      else next()
     },
     close() {
       closed = true

@@ -2,6 +2,15 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.6.1
+
+- La dettatura non resta più ferma su «Apro il microfono…» se l'orologio consegna l'audio solo alla fine.
+- **Riprova** basta una volta, anche se nel frattempo il ponte è ripartito o ha dimenticato l'audio.
+- Annullare la voce di sistema riporta alla bozza, invece di restare su «Preparo il microfono…».
+- Prompt fino a 3000 caratteri. Se il testo è troppo lungo, **Indietro** riporta alla bozza di prima.
+- Lo schermo resta acceso durante gli invii lunghi, e un errore del Mac durante la ripresa non lascia più «Trascrivo…» per sempre.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.6.0
 
 - **Detta** accende subito il microfono e si ferma da solo quando smetti di parlare, o al tocco. Trascrive il Mac, in locale.
