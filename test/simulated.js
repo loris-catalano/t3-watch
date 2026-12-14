@@ -9,10 +9,43 @@ import { paginate } from '../watch/page/pages.js'
 setFlagsFromString('--expose-gc')
 const gc = runInNewContext('gc')
 
-// Pacchetti come quelli del registratore, 20 ms l'uno: SILK con o senza voce, oppure CELT.
+// Codifica i primi simboli di un pacchetto SILK da 46 byte (RFC 6716, 4.2.7):
+// voce o no, copia del frame precedente, guadagno da 0 a 63, forma dello spettro 0.
+export function silkPacket({ vowel = true, copy = false, gain = 40 } = {}) {
+  let low = 0n
+  let range = 2 ** 31
+  let bits = 31n
+  // Come nelle tabelle: da quanto resta prima a quanto resta dopo il simbolo, su 256.
+  const symbol = (from, to) => {
+    const unit = Math.floor(range / 256)
+    if (from < 256) low += BigInt(range - unit * from)
+    range = from === 256 ? range - unit * to : unit * (from - to)
+    while (range <= 2 ** 23) { range *= 256; low <<= 8n; bits += 8n }
+  }
+  const bit = on => {
+    const half = Math.floor(range / 2)
+    if (on) { low += BigInt(range - half); range = half } else range -= half
+    while (range <= 2 ** 23) { range *= 256; low <<= 8n; bits += 8n }
+  }
+  bit(vowel)
+  bit(copy)
+  if (vowel) symbol(158, 10)
+  else symbol(256, 230)
+  const table = [256, ...(vowel ? [255, 252, 226, 155, 61, 11, 2, 0] : [224, 112, 44, 15, 3, 2, 1, 0])]
+  symbol(table[gain >> 3], table[(gain >> 3) + 1])
+  symbol(256 - (gain & 7) * 32, 224 - (gain & 7) * 32)
+  for (let i = 0; i < 3; i++) symbol(203, 71) // guadagno invariato
+  if (vowel) symbol(256, 255)
+  else symbol(256, 225)
+  const total = 45n * 8n
+  const value = (low + BigInt(range) - 1n) << (total - bits)
+  return [0x48, ...Buffer.from(value.toString(16).padStart(90, '0'), 'hex')]
+}
+
+// Pacchetti come quelli del registratore, 20 ms l'uno. 'fondo' è gente che parla più lontano.
+const kinds = { voce: silkPacket(), silenzio: silkPacket({ vowel: false, gain: 5 }), fondo: silkPacket({ gain: 30 }), celt: [0x98, ...Array(45).fill(7)] }
 export function packets(ms, kind = 'voce') {
-  const toc = kind === 'celt' ? 0x98 : 0x48
-  const one = [0, 0, 0, 40, 1, 2, 3, 4, toc, kind === 'voce' ? 0x80 : 0, ...Array(38).fill(7)]
+  const one = [0, 0, 0, 46, 1, 2, 3, 4, ...kinds[kind]]
   return Array.from({ length: ms / 20 }, () => one)
 }
 

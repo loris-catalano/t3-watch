@@ -17,7 +17,7 @@ Non ci sono codici né abbinamenti: il comando mette indirizzo e chiave del Mac 
 ## Uso
 
 - **Nuova chat**: scegli il progetto (il più recente è in alto), poi **Detta** o **Scrivi**, controlla la bozza e tocca **Invia**. In T3 compare subito una chat nuova, con il modello dell'ultima chat che hai aperto tu.
-- **Detta**: il microfono parte subito. Quando l'orologio vibra e mostra **Ti ascolto**, parla: si ferma da solo dopo 2 secondi di silenzio, con un avviso un secondo prima, oppure quando tocchi lo schermo. Al massimo 60 secondi. Se compare **Tocca quando hai finito**, la pausa non viene riconosciuta e serve il tocco.
+- **Detta**: il microfono parte subito. Quando l'orologio vibra e mostra **Ti ascolto**, parla: si ferma da solo dopo 2 secondi di silenzio, con un avviso un secondo prima, oppure quando tocchi lo schermo. Al massimo 60 secondi. Se compare **Tocca quando hai finito**, o se vicino a te parlano forte, la pausa può non essere riconosciuta e serve il tocco.
 - Il testo diventa sempre una bozza: **+ Detta** aggiunge altre parole, **Modifica** apre la tastiera, e parte solo con **Invia**. **Annulla** scarta tutto.
 - **Chat**: le ultime 10 chat di T3, dalla più recente, anche quelle nate sul Mac o importate. In fondo **Mostra altre** ne aggiunge 10. Tocca una chat per leggere l'ultima risposta.
 - **Rispondi**: continua la chat aperta. Con **Chat** torni all'elenco nello stesso punto.
@@ -38,6 +38,7 @@ Non ci sono codici né abbinamenti: il comando mette indirizzo e chiave del Mac 
 | T3 non risponde, Invio non riuscito | Apri T3 sul Mac e tocca **Riprova**. |
 | App da aggiornare | L'app sull'orologio è più vecchia del ponte: ripeti `npm run installa`. |
 | Il microfono non parte | Tocca **Riprova**. Se succede ancora, riavvia l'orologio. Intanto usa **Voce di sistema** o **Scrivi**. |
+| Microfono non disponibile | Chiudi e riapri l'app. Nel registro, `errore=` dice quale passo non è riuscito. |
 | Audio non inviato | L'audio è ancora sull'orologio: controlla Zepp e tocca **Riprova**, senza dettare di nuovo. |
 | Il Mac non è riuscito a trascrivere | Ripeti `npm run attiva` sul Mac e leggi cosa dice della dettatura. |
 | Detta apre la tastiera vocale di sistema | Sul Mac manca il trascrittore: vedi Installazione, poi `npm run attiva`. |
@@ -53,15 +54,19 @@ La CLI non elenca i progetti né le chat di tutti i progetti: il ponte li legge,
 
 L'elenco porta solo i titoli: il contenuto si chiede a T3 quando apri una chat. Ogni richiesta dell'orologio dice a quale chat si riferisce, e il ponte la accetta solo se la chat esiste ed è visibile in T3. Così una risposta non può finire in un'altra chat.
 
-Dettatura: l'orologio registra in Opus nel proprio spazio privato e manda il file a pezzi da 3000 byte, già mentre parli. Il Mac risponde ogni volta da quale byte continuare, quindi un pezzo perso o ripetuto non fa danni. La pausa si riconosce sull'orologio dal bit di voce dei pacchetti SILK; se il file non cresce durante la registrazione o i pacchetti sono di altro tipo, si finisce col tocco. Il Mac trascrive in locale con le API vocali di Apple (`bridge/stt.swift`, compilato in `~/.config/t3-watch/stt`). L'audio sul Mac resta in memoria e non tocca il disco; sull'orologio viene cancellato dopo la trascrizione.
+Dettatura: l'orologio registra in Opus nel proprio spazio privato e manda il file a pezzi da 3000 byte, già mentre parli. Il Mac risponde ogni volta da quale byte continuare, quindi un pezzo perso o ripetuto non fa danni. La pausa si riconosce sull'orologio, senza decodificare l'audio: dai primi simboli di ogni pacchetto SILK si leggono il bit di voce, il guadagno e la forma dello spettro, che insieme danno il volume. Conta come parlato solo quello vicino al volume di chi detta, e la ripresa si chiude quando negli ultimi 2 secondi non ne resta quasi più. Se il file non cresce durante la registrazione o i pacchetti sono di altro tipo, si finisce col tocco. Il Mac trascrive in locale con le API vocali di Apple (`bridge/stt.swift`, compilato in `~/.config/t3-watch/stt`). L'audio sul Mac resta in memoria e non tocca il disco; sull'orologio viene cancellato dopo la trascrizione.
 
 Ogni dettatura lascia nel registro una riga di sole misure, mai il testo:
 
 ```
-Dettatura fine=silenzio avvio=320ms evento_start=sì file_cresce=sì pacchetti=319 silk=sì toc=72 voce=1960ms evento_stop=sì byte=9567 invio=1012ms/3 trascrizione=516ms esito=testo
+Dettatura fine=silenzio avvio=320ms evento_start=sì file_cresce=sì pacchetti=319 silk=sì toc=72 voce=1960ms calcolo=90ms evento_stop=sì byte=9567 invio=1012ms/3 trascrizione=516ms esito=testo
 ```
 
-`fine` dice perché si è fermata: `silenzio`, `tocco`, `vuoto` (6 secondi senza voce), `tempo` (60 secondi), `sistema`, `muto` (il microfono non è partito), `negato` (permesso mancante). `avvio` va dal tocco alla registrazione, `invio` è il tempo di trasferimento e il numero di pezzi, senza l'ultimo.
+`fine` dice perché si è fermata: `silenzio`, `tocco`, `vuoto` (6 secondi senza voce), `tempo` (60 secondi), `sistema`, `muto` (il microfono non è partito), `negato` (permesso mancante). `avvio` va dal tocco alla registrazione, `calcolo` è il tempo speso dall'orologio a riconoscere la pausa, `invio` è il tempo di trasferimento e il numero di pezzi, senza l'ultimo. In fondo può comparire `errore=`, con il passo del microfono che non è riuscito (`crea`, `formato`, `avvio`) e il messaggio del firmware.
+
+Segue una riga `Traccia`, al massimo 1300 caratteri, per tarare la pausa su riprese vere: due caratteri ogni 100 ms, volume e presenza di voce. Non contiene audio né parole. Il primo carattere, nell'alfabeto base64, è il volume a passi di 1,5 dB; il secondo vale 6 × pacchetti con voce + pacchetti con vocali, da 0 a 5 ciascuno.
+
+Il firmware concede un solo registratore alla volta: finché il primo è vivo, un altro `create(id.RECORDER)` non restituisce nulla, e un ascoltatore che cita il registratore lo tiene vivo. Per questo l'app ne usa uno solo.
 
 Non usare `@zos/crypto` nell'app dell'orologio: `encryptKey` blocca il firmware di Active 2. Evita anche `TransferFile`, segnalato per riavvii sullo stesso modello.
 

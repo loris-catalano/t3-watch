@@ -11,7 +11,7 @@ import { session } from '../bridge/session.js'
 import { watchServer } from '../bridge/server.js'
 import { exchange } from '../watch/app-side/client.js'
 import { listener } from '../watch/page/ear.js'
-import { packets, simulatedWatch } from './simulated.js'
+import { packets, silkPacket, simulatedWatch } from './simulated.js'
 import { fakeT3 } from './fake.js'
 
 const speech = ms => packets(ms, 'voce')
@@ -98,11 +98,15 @@ test('ponte: le misure finiscono in una riga, senza testo estraneo', async () =>
   const { handle } = dictation(async () => 'segreto', { log: (_, line) => lines.push(line) })
   await handle({
     ...piece(0, 'uno', true),
-    stats: { end: 'silenzio', start: 320, started: true, grew: true, packets: 512, toc: 72, silk: true, speech: 4000, stopped: false, ms: 1240, sends: 10 }
+    stats: { end: 'silenzio', start: 320, started: true, grew: true, packets: 512, toc: 72, silk: true, speech: 4000, ear: 80, stopped: false, ms: 1240, sends: 10 }
   })
-  assert.match(lines[0], /^Dettatura fine=silenzio avvio=320ms evento_start=sì file_cresce=sì pacchetti=512 silk=sì toc=72 voce=4000ms evento_stop=no byte=3 invio=1240ms\/10 trascrizione=\d+ms esito=testo$/)
+  assert.match(lines[0], /^Dettatura fine=silenzio avvio=320ms evento_start=sì file_cresce=sì pacchetti=512 silk=sì toc=72 voce=4000ms calcolo=80ms evento_stop=no byte=3 invio=1240ms\/10 trascrizione=\d+ms esito=testo$/)
   await handle({ ...piece(0, 'uno', true, 'b'), stats: { end: 'x\nfinta riga', start: 'ciao', grew: 'boh', packets: {} } })
   assert.match(lines[1], /^Dettatura fine=\? avvio=\?ms evento_start=\? file_cresce=\? pacchetti=\? /)
+  // La traccia è facoltativa e si scrive solo se ha la forma giusta.
+  for (const trace of ['AB CD', 'A', 'A'.repeat(1401), ['AB'], 'AB\nfinta']) await handle({ ...piece(0, 'uno', true, 'c' + lines.length), stats: { trace } })
+  assert.equal(lines.length, 7)
+  assert.ok(lines.every(line => line.startsWith('Dettatura')))
 })
 
 test('ponte: se la trascrizione è lenta l’orologio può richiederla', async () => {
@@ -129,7 +133,7 @@ test('un pezzo da 3000 byte passa cifrato nel limite del ponte, e senza trascrit
     }
     return exchange(request, { urls: ['http://127.0.0.1:' + server.address().port], key }, storage, send)
   }
-  const stats = { end: 'silenzio', start: 99999, started: true, grew: true, packets: 99999, toc: 255, silk: true, speech: 99999, stopped: true, ms: 99999, sends: 999 }
+  const stats = { end: 'silenzio', start: 99999, started: true, grew: true, packets: 99999, toc: 255, silk: true, speech: 99999, stopped: true, ms: 99999, sends: 999, error: 'x'.repeat(80), trace: 'z'.repeat(1300) }
   const request = { method: 'audio', ...piece(0, randomBytes(3000), true, 'mj3k2l1abc'), stats }
   const voice = dictation(async audio => String(audio.length), quietLog).handle
   assert.deepEqual(await ask(voice, request), { state: 'draft', text: '3000' })
@@ -157,25 +161,76 @@ test('il trascrittore riceve l’audio da stdin e, se non si compila, non c’è
 
 test('voce e silenzio si riconoscono anche da pezzi spezzati a caso', () => {
   const bytes = Uint8Array.from([...quiet(400), ...speech(1000), ...quiet(1200), ...speech(600), ...quiet(2000)].flat())
-  for (const step of [1, 7, 48, 1000, bytes.length]) {
+  const traces = new Set()
+  for (const step of [1, 7, 54, 1000, bytes.length]) {
     const ear = listener()
     for (let i = 0; i < bytes.length; i += step) ear.feed(bytes.slice(i, i + step))
     assert.equal(ear.packets, 260)
     assert.equal(ear.ms, 5200)
     assert.equal(ear.toc, 0x48)
     assert.ok(ear.silk)
-    assert.ok(ear.speechMs >= 1500 && ear.speechMs <= 1800, String(ear.speechMs))
-    assert.ok(ear.silenceMs >= 1800 && ear.silenceMs <= 2000, String(ear.silenceMs))
+    assert.equal(ear.speechMs, 1600)
+    // Due secondi di pausa, più un blocco di tolleranza.
+    assert.equal(ear.silenceMs, 2100)
+    traces.add(ear.trace)
   }
-  // Un colpo isolato non è voce. CELT o altri formati non danno segnali.
+  // Due caratteri ogni 100 ms: volume, e voce con vocali.
+  assert.equal(traces.size, 1)
+  assert.match([...traces][0], /^(.A){4}(.j){10}(.A){12}(.j){6}(.A){20}$/)
+  // Un colpo isolato non è voce.
   const bump = listener()
   bump.feed(Uint8Array.from([...quiet(400), ...speech(60), ...quiet(400)].flat()))
-  assert.equal(bump.speechMs, 0)
-  for (const other of [packets(100, 'celt').flat(), [...Buffer.from('OggS non è il formato giusto')]]) {
+  assert.ok(bump.speechMs < 200)
+})
+
+test('una pausa si sente anche con altra gente che parla più lontano, e il volume conta solo rispetto a chi detta', () => {
+  const far = ms => packets(ms, 'fondo')
+  const hear = (...parts) => { const ear = listener(); ear.feed(Uint8Array.from(parts.flat(2))); return ear }
+  // Il bit di voce resta acceso per tutto il tempo.
+  assert.equal(hear(far(400), speech(4000), far(2000)).silenceMs, 2100)
+  // Una pausa di 1,2 secondi resta tale, e una parola la interrompe.
+  assert.equal(hear(speech(2000), far(1200), speech(300)).silenceMs, 100)
+  // Un colpo di tosse lontano dentro la pausa non la azzera.
+  assert.equal(hear(speech(3000), far(1000), speech(100), far(900)).silenceMs, 2000)
+  // Se parlano tutti allo stesso volume non c'è pausa: meglio il tocco.
+  assert.ok(hear(far(6000)).silenceMs < 200)
+})
+
+test('pacchetti che non si sanno leggere spengono la pausa automatica', () => {
+  const frame = packet => [0, 0, 0, packet.length, 0, 0, 0, 0, ...packet]
+  const voice = silkPacket()
+  // Con il riempimento il contenuto è lo stesso.
+  const padded = [0x4b, 0x41, 3, ...voice.slice(1), 0, 0, 0]
+  const ear = listener()
+  ear.feed(Uint8Array.from(Array(50).fill(frame(padded)).flat()))
+  assert.ok(ear.silk && ear.speechMs === 1000)
+  const others = [
+    silkPacket({ copy: true }), // frame precedente ripetuto
+    [0x40, ...voice.slice(1)], [0x50, ...voice.slice(1)], [0x28, ...voice.slice(1)], // 10 ms, 40 ms, banda stretta
+    [0x4c, ...voice.slice(1)], [0x49, ...voice.slice(1)], [0x4b, 2, ...voice.slice(1)], // stereo, due frame
+    [0x98, ...voice.slice(1)], [0x48], [0x4b, 0x41, 255]
+  ]
+  for (const other of [...others.map(frame), [...Buffer.from('OggS non è il formato giusto')]]) {
     const ear = listener()
-    ear.feed(Uint8Array.from(other))
-    assert.equal(ear.silk, false)
+    ear.feed(Uint8Array.from([...speech(1000).flat(), ...other, ...quiet(3000).flat()]))
+    assert.equal(ear.silk, false, String(other))
+    assert.ok(ear.silenceMs < 200)
   }
+})
+
+test('in un posto rumoroso la ripresa si ferma da sola, e la traccia finisce nel registro', async () => {
+  const far = ms => packets(ms, 'fondo')
+  const watch = await dictate({ audio: [...far(300), ...speech(1500), ...far(1200), ...speech(1000), ...far(60000)] })
+  await watch.advance(9000)
+  const took = watch.log.stops[0] - watch.log.starts[0]
+  assert.ok(took >= 5900 && took <= 6600, String(took))
+  assert.ok(has(watch, 'ciao mondo'))
+  assert.match(watch.lines[0], /fine=silenzio/)
+  assert.match(watch.lines[1], /^Traccia [A-Za-z0-9+/]{110,130}$/)
+  // Anche un minuto intero sta nei limiti.
+  const long = await dictate({ audio: speech(70000) })
+  await long.advance(65000)
+  assert.ok(long.lines[1].length > 1150 && long.lines[1].length < 1320, String(long.lines[1].length))
 })
 
 test('Detta registra subito, una pausa di 1,2 s non taglia, 2 s di silenzio chiudono, e nulla parte senza Invia', async () => {
@@ -405,7 +460,7 @@ test('tre riprese di fila nella stessa sessione usano un solo registratore', asy
   await watch.advance(8000)
   assert.ok(has(watch, 'terza') && has(watch, 'Invia'), JSON.stringify(watch.texts()))
   assert.equal(watch.log.creates, 1)
-  assert.ok(watch.lines.every(line => line.includes('fine=silenzio') && !line.includes('errore=')), watch.lines.join('\n'))
+  assert.ok(watch.lines.filter(line => line.includes('fine=silenzio') && !line.includes('errore=')).length === 3, watch.lines.join('\n'))
 })
 
 test('registratore guasto: un solo nuovo tentativo, e il registro dice quale passo e perché', async () => {

@@ -2,6 +2,13 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.6.2
+
+- Si può dettare più volte di seguito: dopo la prima ripresa l'orologio rispondeva «Microfono non disponibile».
+- La pausa si riconosce anche dove c'è rumore o altra gente che parla: conta solo la voce di chi sta dettando. Se il fondo è troppo forte si finisce ancora col tocco.
+- Se il microfono dà errore l'app riprova da sola una volta, e il registro del Mac dice quale passo non è riuscito.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.6.1
 
 - La dettatura non resta più ferma su «Apro il microfono…» se l'orologio consegna l'audio solo alla fine.
