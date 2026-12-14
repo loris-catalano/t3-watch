@@ -44,7 +44,7 @@ function report(s, bytes, ms, outcome) {
   return 'Dettatura fine=' + (typeof s?.end === 'string' && /^[a-z]{1,12}$/.test(s.end) ? s.end : '?') +
     ' avvio=' + number(s?.start) + 'ms evento_start=' + yes(s?.started) +
     ' file_cresce=' + yes(s?.grew) + ' pacchetti=' + number(s?.packets) + ' silk=' + yes(s?.silk) + ' toc=' + number(s?.toc) +
-    ' voce=' + number(s?.speech) + 'ms evento_stop=' + yes(s?.stopped) +
+    ' voce=' + number(s?.speech) + 'ms calcolo=' + number(s?.ear) + 'ms evento_stop=' + yes(s?.stopped) +
     ' byte=' + bytes + ' invio=' + number(s?.ms) + 'ms/' + number(s?.sends) +
     ' trascrizione=' + ms + 'ms esito=' + outcome +
     (typeof s?.error === 'string' ? ' errore=' + s.error.replace(/[^\w .:,/-]/g, '').slice(0, 80) : '')
@@ -71,6 +71,8 @@ export function dictation(transcribe, { wait = 4000, keep = 120000, log = consol
       outcome = 'errore'
     }
     log(new Date().toISOString(), report(stats, audio.length, Date.now() - start, outcome))
+    // Volume e voce ogni 100 ms, per tarare la pausa su riprese vere.
+    if (typeof stats?.trace === 'string' && /^[A-Za-z0-9+/]{2,1400}$/.test(stats.trace)) log(new Date().toISOString(), 'Traccia ' + stats.trace)
     return reply
   }
 

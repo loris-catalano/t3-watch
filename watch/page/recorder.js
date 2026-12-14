@@ -68,7 +68,7 @@ export function record({ onStart, onTick, onStop, onEnd }) {
   forget()
   const ear = listener()
   const opened = Date.now()
-  const stats = { end: null, start: null, started: false, grew: false, stopped: false }
+  const stats = { end: null, start: null, started: false, grew: false, stopped: false, ear: 0 }
   let phase = 'apertura' // poi registra, ferma, chiusa
   let read = 0
   let timer, startedAt, haltedAt
@@ -77,7 +77,9 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     try {
       for (let bytes = slice(read, 4096); bytes.length; bytes = slice(read, 4096)) {
         read += bytes.length
+        const start = Date.now()
         ear.feed(bytes)
+        stats.ear += Date.now() - start
       }
     } catch {}
   }
@@ -106,10 +108,12 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     if (phase === 'registra') {
       const live = read > 0 && ear.silk
       const spoke = ear.speechMs >= 200
-      if (live && spoke && ear.silenceMs >= 2000) return end('silenzio')
+      // I 200 ms in più sono la coda dell'ultima parola.
+      const pause = live && spoke ? Math.max(0, ear.silenceMs - 200) : 0
+      if (pause >= 2000) return end('silenzio')
       if (live && !spoke && ear.ms >= 6000) return end('vuoto')
       if (now - startedAt >= 60000) return end('tempo')
-      onTick({ ms: now - startedAt, live, pause: live && spoke ? ear.silenceMs : 0 })
+      onTick({ ms: now - startedAt, live, pause })
     }
     timer = setTimeout(tick, poll)
   }
@@ -150,7 +154,7 @@ export function record({ onStart, onTick, onStop, onEnd }) {
 
   function finished() {
     close()
-    onEnd({ ...stats, packets: ear.packets, toc: ear.toc, silk: ear.packets > 0 && ear.silk, speech: ear.speechMs }, read)
+    onEnd({ ...stats, packets: ear.packets, toc: ear.toc, silk: ear.packets > 0 && ear.silk, speech: ear.speechMs, trace: ear.trace }, read)
   }
 
   function close() {
