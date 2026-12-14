@@ -4,7 +4,7 @@
     "appId": 493821,
     "appName": "T3 Watch",
     "appType": "app",
-    "version": { "code": 5, "name": "2.0.0" },
+    "version": { "code": 5, "name": "0.4.0" },
     "icon": "icon.png",
     "vender": "Loris",
     "description": "Invia un prompt e leggi la risposta di T3 Code"
