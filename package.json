@@ -1,0 +1,28 @@
+{
+  "name": "t3-watch",
+  "version": "1.0.0",
+  "description": "Dettatura e lettura dei messaggi di T3 Code su Amazfit Active 2",
+  "scripts": {
+    "build": "cd watch && zeus build",
+    "installa": "npm run build && node bridge/install.js",
+    "test": "node --test test/*.test.js",
+    "start": "node bridge/start.js",
+    "demo": "node bridge/start.js --demo",
+    "remoto": "node bridge/start.js --remote",
+    "zeus": "cd watch && zeus preview --local -t \"Amazfit Active 2 (Round)\"",
+    "pretest": "npm run build"
+  },
+  "type": "module",
+  "devDependencies": {
+    "@zeppos/zeus-cli": "^1.10.3"
+  },
+  "dependencies": {
+    "@noble/ciphers": "^1.3.0",
+    "@zeppos/zml": "^0.0.50",
+    "qrcode-terminal": "^0.12.0"
+  },
+  "private": true,
+  "engines": {
+    "node": ">=24.2"
+  }
+}
