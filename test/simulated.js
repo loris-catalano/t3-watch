@@ -2,8 +2,12 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { setImmediate } from 'node:timers/promises'
+import { setFlagsFromString } from 'node:v8'
 import { dictation } from '../bridge/voice.js'
 import { paginate } from '../watch/page/pages.js'
+
+setFlagsFromString('--expose-gc')
+const gc = runInNewContext('gc')
 
 // Pacchetti come quelli del registratore, 20 ms l'uno: SILK con o senza voce, oppure CELT.
 export function packets(ms, kind = 'voce') {
@@ -25,7 +29,7 @@ export function simulatedWatch(mic = {}) {
     now = Math.max(now, timer.at)
     timer.fn()
   }
-  const log = { starts: [], stops: [], file: undefined, buzz: 0 }
+  const log = { creates: 0, starts: [], stops: [], file: undefined, buzz: 0 }
   let live
   const visible = () => {
     if (!live) return log.file
@@ -55,27 +59,49 @@ export function simulatedWatch(mic = {}) {
     createKeyboard: opts => { keyboard = opts },
     deleteKeyboard: () => { keyboard = null }
   }
+  // Come nel firmware: un solo registratore alla volta. Finché qualcosa tiene vivo
+  // il primo, create() non dà nulla. Gli ascoltatori restano nel firmware per sempre,
+  // quindi un ascoltatore che cita il registratore lo tiene vivo.
+  const native = []
+  let alive
   const recorder = () => {
     if (mic.denied) throw new Error('PERMISSION DENIED device:os.mic')
+    gc()
+    if (alive?.deref()) return undefined
     const on = {}
+    let format, running
+    native.push(on)
+    log.creates++
     const events = {
       event: { START: 1, STOP: 2 },
-      addEventListener: (event, fn) => { on[event] = fn }
+      addEventListener: (event, fn) => { (on[event] ??= []).push(fn) }
     }
-    return {
+    const made = {
       ...(mic.events === false ? {} : events),
-      setFormat: (_, { target_file: target }) => assert.equal(target, 'data://voce.opus'),
+      setFormat: (_, { target_file: target }) => {
+        assert.equal(target, 'data://voce.opus')
+        if (mic.broken?.length) throw mic.broken.shift()
+        format = true
+      },
       start() {
+        // stop() dimentica il formato: va ridato a ogni ripresa.
+        assert.ok(format)
+        format = false
+        running = true
         log.starts.push(now)
         if (mic.start === 'mai') return
         if (mic.start !== false) live = mic.takes?.shift() ?? mic.audio ?? []
-        if (mic.start !== 'zitto') timers.set(++count, { at: now + 120, fn: () => on[1]?.(mic.start !== false) })
+        if (mic.start !== 'zitto') timers.set(++count, { at: now + 120, fn: () => on[1]?.forEach(fn => fn(mic.start !== false)) })
       },
       stop() {
+        if (!running) return
+        running = false
         log.stops.push(now)
-        if (mic.stopEvent) timers.set(++count, { at: now + 100, fn: () => on[2]?.() })
+        if (mic.stopEvent) timers.set(++count, { at: now + 100, fn: () => on[2]?.forEach(fn => fn()) })
       }
     }
+    alive = new WeakRef(made)
+    return made
   }
   const source = ['ear', 'recorder', 'index']
     .map(name => readFileSync(new URL('../watch/page/' + name + '.js', import.meta.url), 'utf8')).join('\n')
@@ -118,7 +144,7 @@ export function simulatedWatch(mic = {}) {
         chats: Array.from({ length: 10 }, (_, i) => ({ id: 'c' + (from + i), title: 'Titolo lungo '.repeat(i) + (from + i), info: 'casa · 3 h fa' }))
       }
     }
-    return { state: 'reply', chat: request.chat, title: 'Esempio', ticket: 'due', text: 'risposta '.repeat(24) }
+    return { state: 'reply', chat: request.chat, title: 'Esempio', ticket: 'due', voice: mic.mac !== false, text: 'risposta '.repeat(24) }
   }
   const list = () => [...widgets].find(item => item.type === 'list' && !item.hidden)
   return {

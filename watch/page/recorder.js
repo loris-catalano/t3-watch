@@ -11,6 +11,13 @@ const gap = 2000
 const shortest = 1000
 let freeAt = 0
 let open = false
+// Il firmware concede un solo registratore alla volta: finché il primo è vivo,
+// un'altra create() non restituisce nulla, e un ascoltatore che cita il
+// registratore lo tiene vivo per sempre. Quindi se ne usa uno solo, con
+// ascoltatori aggiunti una volta che passano gli eventi alla ripresa in corso.
+let mic
+let events = false
+let current
 
 export const micUsed = () => { freeAt = Date.now() + gap }
 export const micWait = () => open ? poll : Math.max(0, Math.min(gap, freeAt - Date.now()))
@@ -35,19 +42,35 @@ function slice(from, max) {
   } finally { closeSync({ fd }) }
 }
 
+function connect() {
+  const made = create(id.RECORDER)
+  if (!made) throw 'occupato'
+  if (made.error) throw made.error
+  mic = made
+  try {
+    mic.addEventListener(mic.event.START, ok => current && current.onStart(ok))
+    mic.addEventListener(mic.event.STOP, () => current && current.onStop())
+    events = true
+  } catch {}
+}
+
+// Senza più riferimenti il firmware lo libera, e se ne può creare un altro.
+function drop() {
+  try { mic.stop() } catch {}
+  mic = undefined
+  events = false
+}
+
 // Una ripresa. onStart quando il microfono registra davvero, onTick ogni 250 ms,
-// onStop appena si ferma, onEnd una volta sola, a file chiuso. Può lanciare un errore se manca il permesso.
+// onStop appena si ferma, onEnd una volta sola, a file chiuso.
 // Si ferma da sola solo se il file cresce e i pacchetti dicono se c'è voce.
 export function record({ onStart, onTick, onStop, onEnd }) {
   forget()
-  const recorder = create(id.RECORDER)
-  if (!recorder || recorder.error) throw new Error('Microfono non disponibile')
   const ear = listener()
   const opened = Date.now()
   const stats = { end: null, start: null, started: false, grew: false, stopped: false }
   let phase = 'apertura' // poi registra, ferma, chiusa
   let read = 0
-  let events = false
   let timer, startedAt, haltedAt
 
   function drain() {
@@ -68,7 +91,7 @@ export function record({ onStart, onTick, onStop, onEnd }) {
   }
 
   function active() {
-    try { return recorder.getStatus() === recorder.state.RECORDING } catch { return false }
+    try { return mic.getStatus() === mic.state.RECORDING } catch { return false }
   }
 
   function tick() {
@@ -106,7 +129,7 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     if (haltedAt) return
     clearTimeout(timer)
     haltedAt = Date.now()
-    try { recorder.stop() } catch {}
+    try { mic.stop() } catch {}
     micUsed()
     timer = setTimeout(settle, poll)
   }
@@ -122,6 +145,10 @@ export function record({ onStart, onTick, onStop, onEnd }) {
       timer = setTimeout(settle, poll)
       return
     }
+    finished()
+  }
+
+  function finished() {
     close()
     onEnd({ ...stats, packets: ear.packets, toc: ear.toc, silk: ear.packets > 0 && ear.silk, speech: ear.speechMs }, read)
   }
@@ -129,33 +156,52 @@ export function record({ onStart, onTick, onStop, onEnd }) {
   function close() {
     phase = 'chiusa'
     open = false
+    current = undefined
+    // Se non è partito, la prossima volta se ne prova uno nuovo.
+    if (stats.end === 'muto') drop()
     clearTimeout(timer)
     micUsed()
   }
 
-  try {
-    recorder.addEventListener(recorder.event.START, ok => {
+  current = {
+    onStart(ok) {
       if (ok === false) return end('muto')
       stats.started = true
       begin()
-    })
-    recorder.addEventListener(recorder.event.STOP, () => {
+    },
+    // Prima dell'avvio può essere solo la coda della ripresa precedente.
+    onStop() {
+      if (phase === 'apertura') return
       stats.stopped = true
       end('sistema')
-    })
-    events = true
-  } catch {}
-  open = true
-  try {
-    recorder.setFormat(codec.OPUS, { target_file: 'data://' + file })
-    recorder.start()
-  } catch (error) {
-    halt()
-    close()
-    throw error
+    }
   }
-  // START può essere già arrivato, anche con un rifiuto.
-  if (!stats.end) timer = setTimeout(tick, poll)
+
+  // Se il registratore dà errore si riprova una volta sola, con uno nuovo.
+  function start() {
+    let step = 'crea'
+    try {
+      if (!mic) connect()
+      step = 'formato'
+      mic.setFormat(codec.OPUS, { target_file: 'data://' + file })
+      step = 'avvio'
+      mic.start()
+    } catch (error) {
+      drop()
+      const again = !stats.error
+      stats.error = step + ': ' + String(error && error.message || error).replace(/[^\w .:,/-]/g, '').slice(0, 60)
+      if (again) timer = setTimeout(start, 500)
+      else {
+        stats.end = 'negato'
+        finished()
+      }
+      return
+    }
+    // START può essere già arrivato, anche con un rifiuto.
+    if (!stats.end) timer = setTimeout(tick, poll)
+  }
+  open = true
+  start()
 
   return {
     // Un tocco nel primo secondo è quasi sempre quello che ha aperto la schermata.
@@ -169,9 +215,11 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     },
     // L'app si chiude: niente timer, il microfono va lasciato subito.
     release() {
-      if (phase === 'chiusa') return
-      halt()
-      close()
+      if (phase !== 'chiusa') {
+        halt()
+        close()
+      }
+      drop()
     }
   }
 }
