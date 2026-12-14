@@ -1,10 +1,16 @@
 import { seal, open } from '../shared/wire.js'
 
-export async function exchange(request, storage, send) {
-  const config = (storage.getItem('mac') || '').trim()
-  const match = /^T3W1 (https?:\/\/[a-zA-Z0-9.-]+(?::\d+)?) ([0-9a-f]{64})$/.exec(config)
-  if (!match) return { error: 'Avvia il ponte sul Mac, poi tocca Collega Mac.' }
-  const [, url, key] = match
+function limit(job, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Tempo scaduto')), ms)
+    job.then(
+      value => { clearTimeout(timer); resolve(value) },
+      error => { clearTimeout(timer); reject(error) }
+    )
+  })
+}
+
+async function post(url, key, request, storage, send) {
   const now = Date.now()
   const counter = Math.max(now, Number(storage.getItem('counter') || 0) + 1)
   storage.setItem('counter', String(counter))
@@ -20,6 +26,20 @@ export async function exchange(request, storage, send) {
     body: JSON.stringify({ nonce, data })
   })
   const result = typeof body === 'string' ? JSON.parse(body) : body
-  if (!result || !result.data) return { error: 'Verifica il codice del Mac e gli orari dei dispositivi.' }
+  if (!result || !result.data) return { error: 'Richiesta rifiutata. Controlla data e ora, poi reinstalla T3 Watch.' }
   return open(key, nonce, result.data, true)
+}
+
+// Prova prima l'indirizzo che ha funzionato l'ultima volta. Ripetere un invio
+// su un altro indirizzo è sicuro: il biglietto vale una volta sola.
+export async function exchange(request, { urls, key }, storage, send, ms = 6000) {
+  const good = storage.getItem('url')
+  for (const url of urls.slice().sort((a, b) => (b === good) - (a === good))) {
+    try {
+      const result = await limit(post(url, key, request, storage, send), ms)
+      storage.setItem('url', url)
+      return result
+    } catch {}
+  }
+  return { error: 'Mac non raggiungibile. Deve essere acceso e sullo stesso Wi-Fi del telefono.' }
 }

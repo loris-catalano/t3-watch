@@ -6,5 +6,4 @@ build/
 *.log
 .env*
 watch/app-side/host.js
-watch/shared/nacl.js
 watch/shared/zml-*.js

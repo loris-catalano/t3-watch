@@ -1,21 +1,21 @@
 {
   "name": "t3-watch",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Dettatura e lettura dei messaggi di T3 Code su Amazfit Active 2",
   "scripts": {
-    "build": "cd watch && zpm preview -p \"$PWD\" --jsc bin --prune --compress true --no-ip --sources 8913152 8913153 8913155 8913159 10092800 10092801 10092803 10092807 10617091",
-    "installa": "npm run build && node bridge/install.js",
+    "build": "rm -rf watch/dist && cd watch && zpm preview -p \"$PWD\" --jsc bin --prune --compress true --no-ip --sources 8913152 8913153 8913155 8913159 10092800 10092801 10092803 10092807 10617091",
+    "installa": "npm run build && npm run attiva && node bridge/install.js",
     "test": "node --test test/*.test.js",
     "start": "node bridge/start.js",
-    "demo": "node bridge/start.js --demo",
-    "remoto": "node bridge/start.js --remote",
     "zeus": "cd watch && zeus preview --local -t \"Amazfit Active 2 (Round)\"",
     "pretest": "npm run build",
     "produzione": "cd watch && zeus build",
     "prebuild": "npm run prepare-watch",
     "prezeus": "npm run prepare-watch",
     "preproduzione": "npm run prepare-watch",
-    "prepare-watch": "node bridge/host.js && esbuild node_modules/tweetnacl/nacl-fast.js --bundle --platform=browser --format=esm --outfile=watch/shared/nacl.js && esbuild node_modules/@zeppos/zml/dist/zml-app.js node_modules/@zeppos/zml/dist/zml-page.js node_modules/@zeppos/zml/dist/zml-side.js --target=es2019 --format=esm --outdir=watch/shared"
+    "prepare-watch": "node bridge/host.js && esbuild node_modules/@zeppos/zml/dist/zml-app.js node_modules/@zeppos/zml/dist/zml-page.js node_modules/@zeppos/zml/dist/zml-side.js --target=es2019 --format=esm --outdir=watch/shared",
+    "attiva": "node bridge/service.js",
+    "disattiva": "node bridge/service.js off"
   },
   "type": "module",
   "devDependencies": {
@@ -26,8 +26,7 @@
   "dependencies": {
     "@noble/ciphers": "^1.3.0",
     "@zeppos/zml": "0.0.50",
-    "qrcode-terminal": "^0.12.0",
-    "tweetnacl": "1.0.3"
+    "qrcode-terminal": "^0.12.0"
   },
   "private": true,
   "engines": {
