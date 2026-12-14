@@ -28,11 +28,84 @@ Page(BasePage({
   },
 
   startScreen() {
+    this.chats = null
     this.reset()
     this.label('T3  /  WATCH', 60, 252, 38, 22, mint)
     this.button('Nuova chat', 134, 330, () => this.load({ method: 'menu' }), true, 0, 92)
-    this.button('Ultima chat', 250, 300, () => this.load({ method: 'latest' }), false, 0, 72)
+    this.button('Chat', 250, 300, () => this.load({ method: 'chats' }), false, 0, 72)
     this.keepAwake()
+  },
+
+  // Torna all'elenco, se si è partiti da lì, altrimenti al menu.
+  back(y, w, offset = 0) {
+    this.button(this.chats ? 'Chat' : 'Menu', y, w, () => this.chats ? this.chatList() : this.startScreen(), false, offset)
+  },
+
+  // Un titolo su due righe al massimo, misurato con il carattere del quadrante.
+  twoLines(text) {
+    const pages = paginate(text, chunk =>
+      ui.getTextLayout(chunk + '…', { text_width: 336, text_size: 24, wrapped: 1 }).height <= 64)
+    return pages.length > 1 ? pages[0].trim() + '…' : text
+  },
+
+  // Elenco scorrevole. In cima e in fondo c'è spazio, così ogni voce può
+  // allontanarsi dal bordo tondo.
+  chatList() {
+    const { rows, next, at } = this.chats
+    const menu = { type: 2, title: 'Menu', open: () => this.startScreen() }
+    this.rows = [
+      { type: 1, title: rows.length ? 'Chat' : 'Nessuna chat' }, menu,
+      ...rows.map(chat => ({ type: 3, title: chat.title, info: chat.info, open: () => this.load({ method: 'show', chat: chat.id }) })),
+      ...(next ? [{ type: 2, title: 'Mostra altre', open: index => this.more(index) }, menu] : rows.length ? [menu] : []),
+      { type: 1, title: '' }
+    ]
+    const data = this.rows.map(({ title, info = '' }) => ({ title, info }))
+    const types = []
+    this.rows.forEach(({ type }, i) => {
+      const range = types[types.length - 1]
+      if (range && range.type_id === type) range.end = i
+      else types.push({ start: i, end: i, type_id: type })
+    })
+    const content = {
+      data_array: data, data_count: data.length,
+      data_type_config: types, data_type_config_count: types.length
+    }
+    this.keepAwake()
+    // Con on_page l'elenco resta dov'è mentre si allunga.
+    if (this.list) return this.list.setProperty(ui.prop.UPDATE_DATA, { ...content, on_page: 1 })
+    this.reset()
+    const text = (key, y, h, color, size) => ({
+      key, x: 22, y, w: 336, h, color, text_size: size,
+      align_h: ui.align.CENTER_H, align_v: ui.align.CENTER_V, text_style: ui.text_style.WRAP
+    })
+    const item = (type_id, item_height, color, views) => ({
+      type_id, item_height, item_bg_color: color, item_bg_radius: 28, text_view: views, text_view_count: views.length
+    })
+    this.list = ui.createWidget(ui.widget.SCROLL_LIST, {
+      x: this.center - 190, y: 0, w: 380, h: 466, item_space: 10,
+      item_config: [
+        item(1, 92, 0, [text('title', 46, 40, mint, 24)]),
+        item(2, 72, slate, [text('title', 0, 72, white, 26)]),
+        item(3, 112, slate, [text('title', 10, 64, white, 24), text('info', 76, 28, dim, 19)])
+      ],
+      item_config_count: 3,
+      ...content,
+      ...(at ? { view_index: at } : {}),
+      item_click_func: (_, index) => {
+        const row = this.rows[index]
+        if (!row || !row.open) return
+        this.chats.at = index
+        // Dopo il tocco, perché aprire una chat cancella l'elenco.
+        clearTimeout(this.timer)
+        this.timer = setTimeout(() => row.open(index), 20)
+      }
+    })
+    this.widgets.push(this.list)
+  },
+
+  more(index) {
+    this.list.setProperty(ui.prop.UPDATE_ITEM, { index, item_data: { title: 'Un attimo…', info: '' } })
+    this.load({ method: 'chats', after: this.chats.next }, true)
   },
 
   projects(list, index = 0) {
@@ -40,7 +113,7 @@ Page(BasePage({
     this.label('Progetto', 34, 220, 40, 24, mint)
     list.slice(index, index + 3).forEach((project, i) => {
       this.button(project.title.length > 22 ? project.title.slice(0, 21) + '…' : project.title, 92 + i * 74, 340, () => {
-        this.target = project
+        this.target = { project: project.id, title: project.title }
         this.compose()
       }, i === 0 && index === 0, 0, 64)
     })
@@ -60,6 +133,7 @@ Page(BasePage({
     clearTimeout(this.timer)
     this.widgets.forEach(item => ui.deleteWidget(item))
     this.widgets = []
+    this.list = null
   },
 
   label(text, y, w, h, size, color = white, wrap = false, offset = 0) {
@@ -78,19 +152,19 @@ Page(BasePage({
     }))
   },
 
-  // Senza progetto scelto il messaggio continua la chat mostrata.
+  // target è il progetto della nuova chat oppure la chat aperta.
   compose() {
     this.reset()
-    this.label(this.target ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
-    this.label(this.target ? this.target.title : this.title, 78, 312, 60, 23, white, true)
+    this.label(this.target.project ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
+    this.label(this.target.title, 78, 312, 60, 23, white, true)
     this.button('Detta', 153, 318, () => this.keyboard(true), true, 0, 80)
     this.button('Scrivi', 247, 318, () => this.keyboard(false), false, 0, 72)
-    this.button('Menu', 334, 228, () => this.startScreen())
+    this.back(334, 228)
     this.keepAwake()
   },
 
   keyboard(voice, text = '') {
-    const unavailable = () => this.message('Input', voice ? 'Non ho sentito nulla. Riprova o usa Scrivi.' : 'Nessun testo inserito.', () => this.compose())
+    const unavailable = () => this.message('Input', voice ? 'Non ho sentito nulla. Riprova o usa Scrivi.' : 'Nessun testo inserito.', 'Indietro', () => this.compose())
     try {
       const type = voice ? ui.inputType.VOICE : ui.inputType.CHAR
       if (type === undefined) return unavailable()
@@ -102,7 +176,7 @@ Page(BasePage({
           const value = typeof result?.data === 'string' ? result.data.trim() : ''
           if (!value) return unavailable()
           if (value.length > 1000) {
-            return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', () => this.keyboard(false, value), 'Modifica')
+            return this.message('Troppo lungo', 'Massimo 1000 caratteri. Accorcia il testo.', 'Modifica', () => this.keyboard(false, value))
           }
           this.read(value, true)
         }
@@ -118,7 +192,7 @@ Page(BasePage({
     const draw = index => {
       this.reset()
       if (draft) this.button('Annulla', 24, 164, () => this.compose(), false, 0, 50)
-      else this.label('Risposta', 32, 218, 34, 24, mint)
+      else this.label(this.target.title, 36, 236, 34, 22, mint)
       this.label(pages[index], 86, 332, 168, 25, white, true)
       if (index > 0) this.button('<', 264, 88, () => draw(index - 1), false, -114)
       this.label((index + 1) + ' / ' + pages.length, 264, 120, 62, 22, dim)
@@ -126,42 +200,38 @@ Page(BasePage({
       if (draft) {
         this.button('Modifica', 339, 146, () => this.keyboard(false, text), false, -79)
         this.button('Invia', 339, 146, () => this.load({
-          method: 'ask', ticket: this.ticket, text, project: this.target ? this.target.id : undefined
+          method: 'ask', ticket: this.ticket, text, project: this.target.project, chat: this.target.chat
         }), true, 79)
       } else {
-        this.button('Menu', 339, 146, () => this.startScreen(), false, -79)
+        this.back(339, 146, -79)
         this.button('Rispondi', 339, 146, () => this.compose(), true, 79)
       }
     }
     draw(0)
   },
 
-  message(title, text, action, button = 'Indietro') {
+  message(title, text, button, action) {
     this.reset()
-    this.label(title, 55, 270, 38, 24, mint)
-    this.label(text, 105, 334, 186, 25, white, true)
-    this.button(button, 315, 252, action, true)
+    this.label(title, 44, 250, 36, 24, mint)
+    this.label(text, 92, 334, 146, 23, white, true)
+    this.button(button, 247, 286, action, true)
+    this.back(327, 222)
   },
 
-  load(request, poll = false) {
-    // Durante l'attesa lo schermo resta fermo, senza sfarfallii.
-    if (poll) {
+  load(request, quiet = false) {
+    // Con quiet lo schermo resta fermo durante l'attesa, senza sfarfallii.
+    if (quiet) {
       this.epoch++
       clearTimeout(this.timer)
     } else this.reset()
     const epoch = this.epoch
     const active = () => !this.closed && this.epoch === epoch
     const fail = reason => {
-      if (!active()) return
-      this.reset()
-      this.label('T3 Watch', 44, 250, 36, 25, mint)
-      this.label(reason, 92, 334, 146, 23, white, true)
-      this.button('Riprova', 247, 286, () => this.load(request), true)
-      this.button('Menu', 327, 222, () => this.startScreen())
+      if (active()) this.message('T3 Watch', reason, 'Riprova', () => this.load(request))
     }
-    if (!poll) {
+    if (!quiet) {
       this.label(request.method === 'ask' ? 'Invio…' : 'Un attimo…', 153, 344, 110, 29, white, true)
-      this.button('Menu', 310, 208, () => this.startScreen())
+      this.back(310, 208)
       this.keepAwake()
     }
     const noReply = 'Nessuna risposta. Apri Zepp sul telefono e riprova.'
@@ -178,28 +248,29 @@ Page(BasePage({
       clearTimeout(this.timer)
       if (!result) return fail(noReply)
       if (result.error) return fail(result.error)
+      if (result.state === 'chats') {
+        if (!request.after) this.chats = { rows: [] }
+        this.chats.rows.push(...result.chats.map(chat => ({ ...chat, title: this.twoLines(chat.title) })))
+        this.chats.next = result.next
+        return this.chatList()
+      }
       this.ticket = result.ticket
       if (result.state === 'menu') return this.projects(result.projects)
-      if (result.state === 'none') {
-        return this.message('Nessuna chat', 'Apri prima una nuova chat.', () => this.startScreen(), 'Menu')
-      }
-      // Da qui in poi si continua la chat mostrata.
-      this.target = null
-      this.title = result.title
-      const refresh = () => this.load({ method: 'latest' })
+      // Da qui in poi si aggiorna e si continua solo la chat mostrata.
+      this.target = { chat: result.chat, title: result.title }
+      const refresh = { method: 'show', chat: result.chat }
       if (result.state === 'running') {
-        if (!poll) {
+        if (!quiet) {
           this.reset()
-          this.label('T3  /  WATCH', 80, 260, 38, 22, mint)
+          this.label(result.title, 80, 300, 38, 22, mint)
           this.label('T3 sta lavorando…', 154, 360, 60, 29)
-          this.label('Puoi chiudere e tornare da Ultima chat', 218, 350, 70, 20, dim, true)
-          this.button('Menu', 310, 208, () => this.startScreen())
+          this.label('Puoi chiudere e ritrovarla in Chat', 218, 350, 70, 20, dim, true)
+          this.back(310, 208)
         }
         this.keepAwake()
-        this.timer = setTimeout(() => this.load({ method: 'latest' }, true), 3500)
+        this.timer = setTimeout(() => this.load(refresh, true), 3500)
       } else if (result.state === 'reply') this.read(result.text, false)
-      else if (result.state === 'waiting') this.message('Conferma', result.text, refresh, 'Aggiorna')
-      else this.message('T3 Code', result.text, () => this.startScreen(), 'Menu')
+      else this.message('Conferma', result.text, 'Aggiorna', () => this.load(refresh))
     }).catch(() => fail(noReply))
   }
 }))
