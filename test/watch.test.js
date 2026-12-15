@@ -40,7 +40,11 @@ test('nuova chat, voce di sistema, modifica, risposta e seguito su quadrante 466
   assert.equal(JSON.stringify(watch.requests[2]), JSON.stringify({ method: 'show', chat: 'nuova' }))
   await setImmediate()
   watch.verifyRound()
-  watch.click('>')
+  // Risposta a pagine: le azioni compaiono solo in fondo.
+  assert.ok(!watch.texts().includes('Rispondi'))
+  assert.equal(watch.swipe('up'), true)
+  watch.verifyRound()
+  watch.toEnd()
   watch.verifyRound()
   // Il seguito va nella stessa chat, senza progetto.
   watch.click('Rispondi')
@@ -85,6 +89,7 @@ test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', 
   assert.equal(JSON.stringify(watch.requests.at(-1)), JSON.stringify({ method: 'show', chat: 'c10' }))
   await setImmediate()
   watch.verifyRound()
+  watch.toEnd()
   watch.click('Rispondi')
   watch.verifyRound()
   watch.click('Scrivi')
@@ -97,6 +102,7 @@ test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', 
   assert.equal(JSON.stringify(watch.requests.at(-1)), JSON.stringify({ method: 'show', chat: 'c10' }))
   await setImmediate()
   const count = watch.requests.length
+  watch.toEnd()
   watch.click('Chat')
   assert.equal(watch.requests.length, count)
   // Lo stesso elenco, solo nascosto nel frattempo: la posizione la tiene il firmware.
@@ -148,6 +154,7 @@ test('provider: visibile prima di dettare, si cambia in due tocchi e resta scelt
   watch.tick()
   await setImmediate()
   // In una chat aperta il provider non si cambia.
+  watch.toEnd()
   watch.click('Rispondi')
   assert.ok(!watch.texts().some(text => /cambia/.test(text)))
   watch.click('Scrivi')

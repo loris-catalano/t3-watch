@@ -4,10 +4,11 @@ import { BasePage } from '../shared/zml-page.js'
 import * as ui from '@zos/ui'
 import { getDeviceInfo } from '@zos/device'
 import { Vibrator, VIBRATOR_SCENE_SHORT_STRONG } from '@zos/sensor'
+import * as interaction from '@zos/interaction'
 import { paginate } from './pages.js'
+import { shape, marks, follow, unfollow, lineHeight, textSize, mint } from './reader.js'
 import { record, sender, forget, micWait, micUsed } from './recorder.js'
 
-const mint = 0x76efc4
 const white = 0xf3f7f7
 const dim = 0xabc0c5
 const slate = 0x203036
@@ -150,6 +151,7 @@ Page(BasePage({
 
   onDestroy() {
     this.closed = true
+    this.unfollow()
     this.sender?.close()
     this.recorder?.release()
     try { resetDropWristScreenOff(); resetPageBrightTime() } catch {}
@@ -157,6 +159,7 @@ Page(BasePage({
   },
 
   reset() {
+    this.unfollow()
     this.epoch++
     clearTimeout(this.timer)
     this.widgets.forEach(item => ui.deleteWidget(item))
@@ -384,32 +387,48 @@ Page(BasePage({
     } catch { unavailable() }
   },
 
+  // Pagine a scatto: righe larghe quanto il cerchio, swipe su/giù per sfogliare,
+  // azioni solo sull'ultima pagina.
   read(text, draft) {
-    const pages = paginate(text, chunk => {
-      const layout = ui.getTextLayout(chunk, { text_width: 324, text_size: 25, wrapped: 1 })
-      return layout.height <= 148 && layout.width <= 332
-    })
+    this.reset()
+    const pages = shape(text, piece => ui.getTextLayout(piece, { text_width: 0, text_size: textSize, wrapped: 0 }).width, draft ? 252 : 232)
     const draw = index => {
-      this.reset()
-      if (draft) this.button('Annulla', 24, 164, () => this.compose(), false, 0, 50)
-      else this.label(this.target.title, 36, 236, 34, 22, mint)
-      this.label(pages[index], 86, 332, 168, 25, white, true)
-      if (index > 0) this.button('<', 264, 88, () => draw(index - 1), false, -114)
-      if (draft) this.button('+ Detta', 264, 128, () => this.dictate(text))
-      else this.label((index + 1) + ' / ' + pages.length, 264, 120, 62, 22, dim)
-      if (index + 1 < pages.length) this.button('>', 264, 88, () => draw(index + 1), false, 114)
+      this.widgets.forEach(item => ui.deleteWidget(item))
+      this.widgets = []
+      this.page = index
+      for (const line of pages[index]) this.label(line.text, line.y, line.w, lineHeight, textSize)
+      for (const mark of marks(pages.length, index)) {
+        if (mark.text) this.label(mark.text, mark.y, mark.w, mark.h, 20, dim)
+        else this.widgets.push(ui.createWidget(ui.widget.FILL_RECT, { ...mark, radius: 5 }))
+      }
+      if (index < pages.length - 1) return
       if (draft) {
-        this.button('Modifica', 339, 146, () => this.keyboard(false, text), false, -79)
-        this.button('Invia', 339, 146, () => this.load({
+        this.button('Invia', 262, 250, () => this.load({
           method: 'ask', ticket: this.ticket, text, project: this.target.project, chat: this.target.chat,
           provider: this.target.project && this.provider
-        }), true, 79)
+        }), true, 0, 62)
+        this.button('Modifica', 332, 150, () => this.keyboard(false, text), false, -78, 52)
+        this.button('+ Detta', 332, 150, () => this.dictate(text), false, 78, 52)
+        this.button('Annulla', 392, 130, () => this.compose(), false, 0, 40)
       } else {
-        this.back(339, 146, -79)
-        this.button('Rispondi', 339, 146, () => this.compose(), true, 79)
+        this.label(this.target.title, 240, 300, 34, 22, mint)
+        this.button('Rispondi', 290, 250, () => this.compose(), true, 0, 70)
+        this.back(372, 150)
       }
     }
+    this.turn = delta => {
+      const next = this.page + delta
+      if (next >= 0 && next < pages.length) draw(next)
+    }
+    follow(interaction, delta => this.turn(delta))
+    this.paging = true
     draw(0)
+  },
+
+  unfollow() {
+    if (!this.paging) return
+    unfollow(interaction)
+    this.paging = false
   },
 
   message(title, text, button, action, leave) {

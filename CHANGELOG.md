@@ -2,6 +2,12 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.9.0
+
+- Le risposte riempiono il cerchio: righe larghe quanto lo schermo, circa il triplo del testo per schermata.
+- Si sfoglia con uno swipe in alto o in basso, senza frecce. Le azioni stanno solo sull'ultima pagina.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.8.0
 
 - T3 Connect permette di aprire, leggere e continuare le chat anche sui dati mobili usando il tunnel Cloudflare già attivo in T3 Code.
