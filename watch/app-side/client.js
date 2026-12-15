@@ -1,6 +1,6 @@
 import { seal, open } from '../shared/wire.js'
 
-function limit(job, ms) {
+export function limit(job, ms) {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('Tempo scaduto')), ms)
     job.then(
@@ -26,7 +26,7 @@ async function post(url, key, request, storage, send) {
     body: JSON.stringify({ nonce, data })
   })
   const result = typeof body === 'string' ? JSON.parse(body) : body
-  if (!result || !result.data) return { error: 'Richiesta rifiutata. Controlla data e ora, poi reinstalla T3 Watch.' }
+  if (!result || !result.data) return null
   return open(key, nonce, result.data, true)
 }
 
@@ -34,12 +34,18 @@ async function post(url, key, request, storage, send) {
 // su un altro indirizzo è sicuro: il biglietto vale una volta sola.
 export async function exchange(request, { urls, key }, storage, send, ms = 6000) {
   const good = storage.getItem('url')
+  let refused = false
   for (const url of urls.slice().sort((a, b) => (b === good) - (a === good))) {
     try {
       const result = await limit(post(url, key, request, storage, send), ms)
+      if (result === null) {
+        refused = true
+        continue
+      }
       storage.setItem('url', url)
       return result
     } catch {}
   }
-  return { error: 'Mac non raggiungibile. Deve essere acceso e sullo stesso Wi-Fi del telefono.' }
+  if (refused) return { error: 'Richiesta rifiutata. Controlla data e ora, poi reinstalla T3 Watch.' }
+  return { error: 'Mac non raggiungibile. Verifica che sia sveglio e che telefono e Mac siano sulla stessa rete o connessi a Tailscale.' }
 }

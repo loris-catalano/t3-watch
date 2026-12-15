@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadKey } from '../bridge/config.js'
@@ -150,6 +150,92 @@ test('elenco di 10 chat alla volta, senza doppioni né chat nascoste da T3', asy
   assert.equal(fake.calls.length, 0)
 })
 
+test('provider: solo quelli pronti in T3, con il modello che usi lì', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  fake.provider('claudeAgent')
+  fake.provider('codex', { displayName: 'Codex Talmur' })
+  fake.provider('claude_lavoro', { driver: 'claudeAgent', displayName: 'Claude Lavoro' })
+  fake.provider('claude_tolto', { driver: 'claudeAgent' })
+  fake.provider('cursor', { enabled: false })
+  fake.provider('pi', { installed: false })
+  fake.provider('grok', { auth: { status: 'unauthenticated' } })
+  fake.provider('opencode', { models: [] })
+  fake.write('caches/codex-probe.json', '{"version":1}')
+  fake.write('caches/rotto.json', '{')
+  fake.write('userdata/settings.json', JSON.stringify({ providerInstances: { claude_lavoro: {} } }))
+  fake.add('a', { selection: { instanceId: 'codex', model: 'base', options: [{ id: 'reasoningEffort', value: 'high' }] } })
+  fake.add('b')
+  // Una chat aperta da un agente non cambia il modello che usi tu.
+  fake.add('c', { by: 'agent', selection: { instanceId: 'codex', model: 'altro' } })
+  const { providers, provider, projects, ticket } = await handle({ method: 'menu' })
+  assert.equal(projects.length, 2)
+  assert.equal(provider, 'claudeAgent')
+  assert.deepEqual(providers, [
+    { id: 'claudeAgent', title: 'Nome claudeAgent', info: 'Modello 1' },
+    { id: 'codex', title: 'Codex Talmur', info: 'Base' },
+    { id: 'claude_lavoro', title: 'Claude Lavoro', info: 'Modello 1' }
+  ])
+  for (const id of ['cursor', 'claude_tolto', '--help', '', null]) {
+    assert.match((await handle({ method: 'ask', ticket, project: 'p1', text: 'ciao', provider: id })).error, /Provider/)
+  }
+  assert.equal(fake.calls.length, 0)
+  const start = async (id, text) => {
+    const { ticket } = await handle({ method: 'menu' })
+    assert.equal((await handle({ method: 'ask', ticket, project: 'p1', text, provider: id })).state, 'running')
+    return fake.calls.findLast(c => c.args[0] === 'start').args.slice(3, -2)
+  }
+  assert.deepEqual(await start('codex', 'uno'), ['--provider', 'codex', '--model', 'base', '--option', 'reasoningEffort=high'])
+  // Mai usato: il modello predefinito del provider, senza opzioni.
+  assert.deepEqual(await start('claude_lavoro', 'due'), ['--provider', 'claude_lavoro', '--model', 'm1'])
+})
+
+test('la scelta del provider resta, e senza una scelta segue T3', async () => {
+  const fake = fakeT3()
+  const codex = { instanceId: 'codex', model: 'm1' }
+  fake.provider('claudeAgent')
+  fake.provider('codex')
+  let handle = session(fake.agent)
+  const current = async () => (await handle({ method: 'menu' })).provider
+  const start = async provider => {
+    const { ticket } = await handle({ method: 'menu' })
+    await handle({ method: 'ask', ticket, project: 'p1', text: 'ciao', provider })
+    return fake.calls.findLast(c => c.args[0] === 'start').args[4]
+  }
+  fake.add('a')
+  assert.equal(await start('claudeAgent'), 'claudeAgent')
+  // Confermare quello proposto non è una scelta.
+  assert.ok(!existsSync(fake.choice))
+  fake.add('b', { selection: codex })
+  assert.equal(await current(), 'codex')
+  // Un invio non riuscito non cambia la scelta.
+  fake.fail = new Error('T3 chiuso')
+  await start('claudeAgent')
+  assert.ok(!existsSync(fake.choice))
+  fake.fail = null
+  await start('claudeAgent')
+  handle = session(fake.open())
+  fake.add('c', { selection: codex })
+  assert.equal(await current(), 'claudeAgent')
+  // L'app vecchia non manda il provider: vale la scelta salvata.
+  assert.equal(await start(), 'claudeAgent')
+  // Se il provider scelto sparisce da T3 si torna a quello in uso.
+  fake.provider('claudeAgent', { enabled: false })
+  assert.equal(await current(), 'codex')
+})
+
+test('lo stesso biglietto non vale per un altro provider', async () => {
+  const fake = fakeT3()
+  const handle = session(fake.agent)
+  fake.provider('claudeAgent')
+  fake.provider('codex')
+  const { ticket } = await handle({ method: 'menu' })
+  const req = { method: 'ask', ticket, project: 'p1', text: 'ciao', provider: 'codex' }
+  assert.ok((await Promise.all([handle(req), handle(req)])).every(r => r.state === 'running'))
+  assert.match((await handle({ ...req, provider: 'claudeAgent' })).error, /scaduta/)
+  assert.equal(fake.count('start'), 1)
+})
+
 test('alla CLI arrivano solo id di chat visibili', async () => {
   const fake = fakeT3()
   const handle = session(fake.agent)
@@ -232,6 +318,18 @@ test('Mac spento: messaggio chiaro anche se la rete non risponde mai', async () 
   assert.match(result.error, /non raggiungibile/)
 })
 
+test('cambio rete: una risposta estranea sul vecchio IP locale non blocca Tailscale', async t => {
+  const key = randomBytes(32).toString('hex')
+  const tailnet = await local(t, watchServer(key, () => ({ state: 'menu' })))
+  const lan = 'http://192.168.1.10:47863'
+  const storage = phone()
+  storage.setItem('url', lan)
+  const result = await exchange({ method: 'menu' }, { urls: [tailnet, lan], key }, storage,
+    options => options.url === lan + '/watch' ? { body: '{}' } : send(options))
+  assert.deepEqual(result, { state: 'menu' })
+  assert.equal(storage.getItem('url'), tailnet)
+})
+
 test('la chiave resta dopo un riavvio', t => {
   const dir = mkdtempSync(join(tmpdir(), 't3w-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -243,4 +341,11 @@ test('il QR di installazione serve un solo archivio', async t => {
   const url = await local(t, installer(Buffer.from('zip')))
   assert.equal(await (await fetch(url + '/dist/T3-Watch.zip')).text(), 'zip')
   assert.equal((await fetch(url + '/altro')).status, 404)
+})
+
+test('il QR remoto serve il pacchetto solo sul percorso privato', async t => {
+  const path = '/token/dist/T3-Watch.zip'
+  const url = await local(t, installer(Buffer.from('zip'), path))
+  assert.equal((await fetch(url + '/dist/T3-Watch.zip')).status, 404)
+  assert.equal(await (await fetch(url + path)).text(), 'zip')
 })

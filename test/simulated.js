@@ -167,7 +167,7 @@ export function simulatedWatch(mic = {}) {
   const projects = ['casa', 'negozio', 'Spese di casa', 'sito', 'Senza progetto'].map((title, i) => ({ id: 'p' + i, title }))
   page.request = async request => {
     requests.push(request)
-    if (request.method === 'menu') return { state: 'menu', ticket: 'uno', voice: mic.mac !== false, projects }
+    if (request.method === 'menu') return { state: 'menu', ticket: 'uno', voice: mic.mac !== false, projects, providers: mic.providers, provider: mic.providers?.[0]?.id }
     if (request.method === 'ask') return { state: 'running', chat: request.chat || 'nuova', title: 'Esempio', ticket: 'due', voice: mic.mac !== false }
     if (request.method === 'audio') return bridge.handle(JSON.parse(JSON.stringify(request)))
     if (request.method === 'chats') {
@@ -198,7 +198,14 @@ export function simulatedWatch(mic = {}) {
     idle: () => timers.size === 0,
     touch: () => [...widgets].find(item => item.type === 'button' && item.w === 466).click_func(),
     click(text) {
-      const button = [...widgets].find(item => item.type === 'button' && item.text === text)
+      const buttons = [...widgets].filter(item => item.type === 'button')
+      let button = buttons.find(item => item.text === text)
+      if (!button) {
+        // Una scritta sopra un pulsante: il tocco passa solo se è disattivata.
+        const label = [...widgets].find(item => item.type === 'label' && item.text === text && item.enabled === false)
+        assert.ok(label, text)
+        button = buttons.find(b => label.x >= b.x && label.y >= b.y && label.x + label.w <= b.x + b.w && label.y + label.h <= b.y + b.h)
+      }
       assert.ok(button, text)
       button.click_func()
     },

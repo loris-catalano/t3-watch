@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { createServer } from 'node:http'
 import qr from 'qrcode-terminal'
-import { wifiAddress } from './host.js'
+import { watchHosts } from './host.js'
 
 export function roundPackage(dir = 'watch/dist') {
   const file = readdirSync(dir).filter(name => name.endsWith('.zab')).sort().pop()
@@ -26,9 +27,11 @@ export function roundPackage(dir = 'watch/dist') {
 
 // Stesso formato della preview locale di Zeus. Esponi solo il pacchetto
 // rotondo in memoria e chiudi il server dopo dieci minuti.
-export function installer(pkg) {
+const packagePath = '/dist/T3-Watch.zip'
+
+export function installer(pkg, path = packagePath) {
   return createServer((req, res) => {
-    if (req.method !== 'GET' || req.url.split('?')[0] !== '/dist/T3-Watch.zip') {
+    if (req.method !== 'GET' || req.url.split('?')[0] !== path) {
       return res.writeHead(404).end()
     }
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': pkg.length })
@@ -37,11 +40,13 @@ export function installer(pkg) {
 }
 
 if (import.meta.main) {
-  const host = wifiAddress()
-  if (!host) throw new Error('Collega il Mac al Wi-Fi e riprova.')
-  const server = installer(roundPackage())
+  const { hosts: [host], remote } = watchHosts()
+  // Il pacchetto contiene la chiave del ponte. In modalità remota, anche
+  // sulla rete privata serve il percorso casuale contenuto nel QR.
+  const path = remote ? '/' + randomBytes(16).toString('hex') + packagePath : packagePath
+  const server = installer(roundPackage(), path)
   server.listen(0, host, () => {
-    qr.generate('zpkd1://' + host + ':' + server.address().port + '/dist/T3-Watch.zip', { small: true })
+    qr.generate('zpkd1://' + host + ':' + server.address().port + path, { small: true })
     console.log('In Zepp: Modalità sviluppatore → Scansiona → Mini Program. QR valido 10 minuti.')
     console.log('Quando T3 Watch è sull’orologio premi Ctrl+C. Non serve altro.')
     setTimeout(() => process.exit(), 600000).unref()

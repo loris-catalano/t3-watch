@@ -2,6 +2,17 @@
 
 L'app non è ancora stabile: le versioni sono tutte 0.x. Tra parentesi il numero usato prima della rinumerazione.
 
+## 0.8.0
+
+- T3 Connect permette di aprire, leggere e continuare le chat anche sui dati mobili usando il tunnel Cloudflare già attivo in T3 Code.
+- In questa modalità, **Detta** apre la voce di sistema. L'autorizzazione si rinnova da Zepp senza reinstallare l'app.
+
+## 0.7.0
+
+- In una chat nuova scegli il provider: il pulsante sopra **Detta** mostra quello in uso con il suo modello, e al tocco elenca quelli pronti in T3.
+- La scelta resta per le chat successive. Se non ne fai una, l'app segue l'ultimo provider usato in T3.
+- Serve reinstallare l'app sull'orologio.
+
 ## 0.6.2
 
 - Si può dettare più volte di seguito: dopo la prima ripresa l'orologio rispondeva «Microfono non disponibile».

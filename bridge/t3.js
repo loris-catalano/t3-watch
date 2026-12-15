@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-
-const stateFile = join(homedir(), '.t3/userdata/statev2.sqlite')
+import { dir } from './config.js'
 
 export function cli(args, input = '') {
   return new Promise((resolve, reject) => {
@@ -25,14 +25,60 @@ const listed = `t.deleted_at IS NULL AND t.archived_at IS NULL
   AND json_extract(t.payload_json, '$.lineage.sideChat') IS NOT 1
   AND json_extract(t.payload_json, '$.lineage.workflowStep') IS NOT 1`
 
-// La CLI non elenca progetti, chat di tutti i progetti né modello predefinito:
-// li leggiamo, in sola lettura, dallo stato locale di T3.
-export function t3(run = cli, file = stateFile) {
+function json(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')) } catch {}
+}
+
+// La CLI non elenca progetti, chat di tutti i progetti, provider né modello
+// predefinito: li leggiamo, in sola lettura, dallo stato locale di T3.
+// choice ricorda l'ultimo provider scelto dall'orologio.
+export function t3(run = cli, home = join(homedir(), '.t3'), choice = join(dir, 'provider')) {
   function query(sql, ...params) {
-    const db = new DatabaseSync(file, { readOnly: true })
+    const db = new DatabaseSync(join(home, 'userdata/statev2.sqlite'), { readOnly: true })
     try { return db.prepare(sql).all(...params).map(row => ({ ...row })) } finally { db.close() }
   }
+
+  // Per ogni provider l'ultimo modello usato da te in T3, dal più recente.
+  const used = () => query(`
+    SELECT json_extract(payload_json, '$.modelSelection') AS model, max(created_at) AS at
+    FROM orchestration_v2_projection_threads
+    WHERE deleted_at IS NULL AND json_extract(payload_json, '$.createdBy') = 'user'
+      AND json_extract(payload_json, '$.lineage.parentThreadId') IS NULL
+    GROUP BY json_extract(payload_json, '$.modelSelection.instanceId') ORDER BY at DESC`)
+    .filter(row => row.model).map(row => JSON.parse(row.model))
+
+  // T3 tiene un file per provider con stato e modelli. Contano solo quelli attivi
+  // e con l'accesso fatto; un profilo aggiunto e poi tolto può lasciare il suo file.
+  function providers() {
+    let files = []
+    try { files = readdirSync(join(home, 'caches')).filter(name => name.endsWith('.json')) } catch {}
+    const added = json(join(home, 'userdata/settings.json'))?.providerInstances ?? {}
+    const recent = used()
+    const rank = id => (recent.findIndex(m => m.instanceId === id) + 1) || Infinity
+    return files.map(name => json(join(home, 'caches', name)))
+      .filter(p => p?.instanceId && p.enabled && p.installed && p.auth?.status !== 'unauthenticated' &&
+        p.models?.length && (p.instanceId === p.driver || added[p.instanceId]))
+      .map(({ instanceId, displayName, models }) => {
+        const model = recent.find(m => m.instanceId === instanceId) ??
+          { instanceId, model: (models.find(m => m.isDefault) ?? models[0]).slug }
+        return {
+          id: instanceId, title: displayName || instanceId, model,
+          info: models.find(m => m.slug === model.model)?.name || model.model
+        }
+      })
+      .sort((a, b) => rank(a.id) === rank(b.id) ? a.title.localeCompare(b.title) : rank(a.id) - rank(b.id))
+  }
+
+  // Quello scelto dall'orologio. Senza una scelta, l'ultimo usato in T3.
+  function preferred(list) {
+    let saved
+    try { saved = readFileSync(choice, 'utf8').trim() } catch {}
+    return (list.find(p => p.id === saved) ?? list[0])?.id
+  }
+
   return {
+    providers,
+    preferred,
     // Ordine: ultimo progetto usato per primo.
     projects: () => query(`
       SELECT p.project_id AS id, p.title FROM projection_projects p
@@ -57,19 +103,21 @@ export function t3(run = cli, file = stateFile) {
     show: id => run(['show', '--json', '--messages', '8', id]),
     // Il testo passa sempre da stdin, mai sulla riga di comando.
     send: (id, text) => run(['send', '--json', id, '-'], text),
-    start(project, text) {
-      const [last] = query(`
-        SELECT json_extract(payload_json, '$.modelSelection') AS model FROM orchestration_v2_projection_threads
-        WHERE deleted_at IS NULL AND json_extract(payload_json, '$.createdBy') = 'user'
-          AND json_extract(payload_json, '$.lineage.parentThreadId') IS NULL
-        ORDER BY created_at DESC LIMIT 1`)
-      const model = last?.model && JSON.parse(last.model)
+    async start(project, text, provider) {
+      const list = providers()
+      const before = preferred(list)
+      const model = list.find(p => p.id === (provider ?? before))?.model ?? used()[0]
       const args = ['start', '--json', '--generate-title']
       if (model) {
         args.push('--provider', model.instanceId, '--model', model.model)
         for (const { id, value } of model.options ?? []) args.push('--option', id + '=' + value)
       }
-      return run([...args, project, '-'], text)
+      const thread = await run([...args, project, '-'], text)
+      // La chat è già partita: se la scelta non si salva, non è un errore d'invio.
+      if (provider && provider !== before) {
+        try { writeFileSync(choice, provider) } catch (error) { console.error(new Date().toISOString(), error.message) }
+      }
+      return thread
     }
   }
 }
