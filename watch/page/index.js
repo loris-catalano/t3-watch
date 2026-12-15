@@ -20,6 +20,8 @@ Page(BasePage({
     this.list = null
     this.epoch = 0
     this.closed = false
+    this.providers = []
+    this.picked = null // provider toccato da quando l'app è aperta
     forget()
     this.startScreen()
   },
@@ -117,18 +119,33 @@ Page(BasePage({
     this.load({ method: 'chats', after: this.chats.next }, true)
   },
 
-  projects(list, index = 0) {
+  // Tre voci alla volta. selected è la voce evidenziata.
+  choose(title, list, selected, pick, leave, index = 0) {
     this.reset()
-    this.label('Progetto', 34, 220, 40, 24, mint)
-    list.slice(index, index + 3).forEach((project, i) => {
-      this.button(project.title.length > 22 ? project.title.slice(0, 21) + '…' : project.title, 92 + i * 74, 340, () => {
-        this.target = { project: project.id, title: project.title }
-        this.compose()
-      }, i === 0 && index === 0, 0, 64)
-    })
-    if (index > 0) this.button('<', 322, 88, () => this.projects(list, index - 3), false, -100)
-    this.button('Menu', 322, 100, () => this.startScreen())
-    if (index + 3 < list.length) this.button('>', 322, 88, () => this.projects(list, index + 3), false, 100)
+    this.label(title, 34, 220, 40, 24, mint)
+    const turn = to => this.choose(title, list, selected, pick, leave, to)
+    list.slice(index, index + 3).forEach((entry, i) =>
+      this.row(entry, 92 + i * 74, 340, 66, () => pick(entry), entry === selected))
+    if (index > 0) this.button('<', 322, 88, () => turn(index - 3), false, -100)
+    this.button(leave.text, 322, 100, leave.open)
+    if (index + 3 < list.length) this.button('>', 322, 88, () => turn(index + 3), false, 100)
+    this.keepAwake()
+  },
+
+  projects(list) {
+    this.choose('Progetto', list, list[0], project => {
+      this.target = { project: project.id, title: project.title }
+      this.compose()
+    }, { text: 'Menu', open: () => this.startScreen() })
+  },
+
+  // Si apre sulla pagina del provider in uso.
+  pickProvider() {
+    const at = this.providers.findIndex(p => p.id === this.provider)
+    this.choose('Provider', this.providers, this.providers[at], provider => {
+      this.provider = this.picked = provider.id
+      this.compose()
+    }, { text: 'Chiudi', open: () => this.compose() }, Math.max(0, at - at % 3))
   },
 
   onDestroy() {
@@ -166,11 +183,26 @@ Page(BasePage({
     }))
   },
 
-  // target è il progetto della nuova chat oppure la chat aperta.
+  // Un pulsante con nome e, se c'è, un dettaglio sotto. Le scritte lasciano passare il tocco.
+  row({ title, info }, y, w, h, fn, primary = false) {
+    if (!info) return this.button(title.length > 22 ? title.slice(0, 21) + '…' : title, y, w, fn, primary, 0, h)
+    this.button('', y, w, fn, primary, 0, h)
+    this.label(title, y + 6, w - 44, 32, 24, primary ? dark : white).setEnable(false)
+    this.label(info, y + 37, w - 44, 23, 18, primary ? dark : dim).setEnable(false)
+  },
+
+  // target è il progetto della nuova chat oppure la chat aperta. Il provider si
+  // sceglie solo per una chat nuova, e solo se ce n'è più di uno.
   compose() {
     this.reset()
-    this.label(this.target.project ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
-    this.label(this.target.title, 78, 312, 60, 23, white, true)
+    const provider = this.target.project && this.providers.length > 1 && this.providers.find(p => p.id === this.provider)
+    if (provider) {
+      this.label(this.target.title, 32, 220, 36, 23, mint)
+      this.row({ title: provider.title, info: provider.info + ' · cambia' }, 74, 304, 66, () => this.pickProvider())
+    } else {
+      this.label(this.target.project ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
+      this.label(this.target.title, 78, 312, 60, 23, white, true)
+    }
     this.button('Detta', 153, 318, () => this.dictate(), true, 0, 80)
     this.button('Scrivi', 247, 318, () => this.keyboard(false), false, 0, 72)
     this.back(334, 228)
@@ -369,7 +401,8 @@ Page(BasePage({
       if (draft) {
         this.button('Modifica', 339, 146, () => this.keyboard(false, text), false, -79)
         this.button('Invia', 339, 146, () => this.load({
-          method: 'ask', ticket: this.ticket, text, project: this.target.project, chat: this.target.chat
+          method: 'ask', ticket: this.ticket, text, project: this.target.project, chat: this.target.chat,
+          provider: this.target.project && this.provider
         }), true, 79)
       } else {
         this.back(339, 146, -79)
@@ -426,7 +459,11 @@ Page(BasePage({
       }
       this.ticket = result.ticket
       this.voice = result.voice
-      if (result.state === 'menu') return this.projects(result.projects)
+      if (result.state === 'menu') {
+        this.providers = result.providers || []
+        this.provider = this.providers.some(p => p.id === this.picked) ? this.picked : result.provider
+        return this.projects(result.projects)
+      }
       // Da qui in poi si aggiorna e si continua solo la chat mostrata.
       this.target = { chat: result.chat, title: result.title }
       const refresh = { method: 'show', chat: result.chat }

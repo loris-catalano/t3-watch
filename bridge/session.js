@@ -14,7 +14,7 @@ function ago(time) {
 
 const projectTitle = title => title === 'No project' ? 'Senza progetto' : cut(title, 40)
 const outcomes = { failed: 'errore', interrupted: 'interrotta', cancelled: 'annullata' }
-const same = (a, b) => ['ticket', 'text', 'project', 'chat'].every(key => a?.[key] === b?.[key])
+const same = (a, b) => ['ticket', 'text', 'project', 'chat', 'provider'].every(key => a?.[key] === b?.[key])
 
 // Lo stato delle chat sta in T3 e l'orologio dice sempre quale chat usare. Il
 // biglietto vale per un invio: ripetere una richiesta persa non la duplica.
@@ -43,22 +43,25 @@ export function session(agent, voice) {
     }
   }
 
-  async function deliver({ text, project, chat }) {
-    if (project) return (await agent.start(project, text)).threadId
+  async function deliver({ text, project, chat, provider }) {
+    if (project) return (await agent.start(project, text, provider)).threadId
     await agent.send(chat, text)
     return chat
   }
 
-  async function ask({ ticket: used, text, project, chat }) {
+  async function ask({ ticket: used, text, project, chat, provider }) {
     text = typeof text === 'string' ? text.trim() : ''
     if (!text || text.length > 3000) return { error: 'Usa da 1 a 3000 caratteri.' }
     if (!project === !chat) return { error: 'Scegli una chat o un progetto.' }
-    const request = { ticket: used, text, project, chat }
+    const request = { ticket: used, text, project, chat, provider }
     if (!same(request, last)) {
       const expired = { error: 'Sessione scaduta. Torna al menu e riprova.' }
       if (used !== ticket) return expired
       if (project) {
         if (!agent.projects().some(p => p.id === project)) return { error: 'Progetto non trovato in T3.' }
+        if (provider !== undefined && !agent.providers().some(p => p.id === provider)) {
+          return { error: 'Provider non più disponibile in T3. Torna al menu e scegline un altro.' }
+        }
       } else {
         if (!agent.exists(chat)) return { error: 'Chat non trovata in T3.' }
         if ((await show(chat)).state !== 'reply') return { error: 'La chat è occupata. Attendi la risposta.' }
@@ -87,7 +90,11 @@ export function session(agent, voice) {
     try {
       if (request?.method === 'menu') {
         const projects = agent.projects().map(({ id, title }) => ({ id, title: projectTitle(title) }))
-        return { state: 'menu', ticket, voice: !!voice, projects }
+        const providers = agent.providers()
+        return {
+          state: 'menu', ticket, voice: !!voice, projects, provider: agent.preferred(providers),
+          providers: providers.map(({ id, title, info }) => ({ id, title: cut(title, 40), info: cut(info, 40) }))
+        }
       }
       if (request?.method === 'chats') {
         const { chats, next } = agent.chats(request.after)

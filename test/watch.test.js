@@ -109,6 +109,65 @@ test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', 
   watch.page.onDestroy()
 })
 
+test('provider: visibile prima di dettare, si cambia in due tocchi e resta scelto', async () => {
+  const providers = ['Claude personale', 'Claude Lavoro', 'Codex', 'Cursor'].map((title, i) => ({ id: 'v' + i, title, info: 'Modello ' + i }))
+  const watch = simulatedWatch({ providers })
+  const open = async () => {
+    watch.click('Nuova chat')
+    await setImmediate()
+    watch.click('negozio')
+    watch.verifyRound()
+  }
+  watch.page.build()
+  await open()
+  assert.ok(watch.texts().includes('Claude personale') && watch.texts().includes('negozio'))
+  watch.click('Modello 0 · cambia')
+  watch.verifyRound()
+  assert.ok(watch.texts().includes('Codex') && !watch.texts().includes('Cursor'))
+  // Chiudi non cambia nulla.
+  watch.click('>')
+  watch.verifyRound()
+  watch.click('Chiudi')
+  assert.ok(watch.texts().includes('Claude personale'))
+  watch.click('Claude personale')
+  watch.click('>')
+  watch.click('Cursor')
+  assert.ok(watch.texts().includes('Modello 3 · cambia') && watch.texts().includes('Detta'))
+  // L'elenco si riapre sulla pagina del provider scelto.
+  watch.click('Cursor')
+  assert.ok(watch.texts().includes('Modello 3') && !watch.texts().includes('Codex'))
+  watch.click('Chiudi')
+  watch.click('Menu')
+  await open()
+  assert.ok(watch.texts().includes('Cursor'))
+  watch.click('Scrivi')
+  watch.keyboard().onComplete(null, { data: 'prova' })
+  watch.click('Invia')
+  assert.equal(watch.requests.at(-1).provider, 'v3')
+  await setImmediate()
+  watch.tick()
+  await setImmediate()
+  // In una chat aperta il provider non si cambia.
+  watch.click('Rispondi')
+  assert.ok(!watch.texts().some(text => /cambia/.test(text)))
+  watch.click('Scrivi')
+  watch.keyboard().onComplete(null, { data: 'ancora' })
+  watch.click('Invia')
+  assert.equal(watch.requests.at(-1).chat, 'nuova')
+  assert.equal(watch.requests.at(-1).provider, undefined)
+  watch.page.onDestroy()
+})
+
+test('con un solo provider non c’è nulla da scegliere', async () => {
+  const watch = simulatedWatch({ providers: [{ id: 'v0', title: 'Claude', info: 'Modello' }] })
+  watch.page.build()
+  watch.click('Nuova chat')
+  await setImmediate()
+  watch.click('casa')
+  assert.ok(watch.texts().includes('Nuova chat') && !watch.texts().includes('Claude'))
+  watch.page.onDestroy()
+})
+
 test('anche codice, righe e caratteri Unicode si ricompongono senza perdite', () => {
   const text = 'Test 👋\n è OK  ' + 'x'.repeat(1200) + '😃'.repeat(123)
   for (const limit of [1, 21, 100, 177]) {
