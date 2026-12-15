@@ -71,9 +71,10 @@ export function simulatedWatch(mic = {}) {
     return Uint8Array.from(live.slice(0, Math.max(0, Math.floor(until / 20))).flat())
   }
   const widgets = new Set()
+  let gesture = null
   const requests = []
   const ui = {
-    widget: { TEXT: 'label', BUTTON: 'button', SCROLL_LIST: 'list', ARC: 'arc' },
+    widget: { TEXT: 'label', BUTTON: 'button', SCROLL_LIST: 'list', ARC: 'arc', FILL_RECT: 'rect' },
     prop: { UPDATE_DATA: 'data', UPDATE_ITEM: 'item', MORE: 'more', VISIBLE: 'visible' },
     text_style: {}, align: {}, inputType: { VOICE: 4, CHAR: 2 },
     getTextLayout: (text, { wrapped }) => wrapped ? { height: Math.ceil(text.length / 22) * 32, width: 320 } : { height: 32, width: text.length * 14 },
@@ -136,7 +137,7 @@ export function simulatedWatch(mic = {}) {
     alive = new WeakRef(made)
     return made
   }
-  const source = ['ear', 'recorder', 'index']
+  const source = ['ear', 'recorder', 'reader', 'index']
     .map(name => readFileSync(new URL('../watch/page/' + name + '.js', import.meta.url), 'utf8')).join('\n')
   runInNewContext(source.replace(/^import .*$/gm, '').replace(/^export /gm, ''), {
     Date: { now: () => now }, id: { RECORDER: 1 }, codec: { OPUS: 1 }, O_RDONLY: 0, create: recorder,
@@ -152,6 +153,11 @@ export function simulatedWatch(mic = {}) {
     connectStatus: () => true,
     setPageBrightTime: ({ brightTime }) => { page.bright = brightTime },
     pauseDropWristScreenOff: () => {}, resetDropWristScreenOff: () => {}, resetPageBrightTime: () => {},
+    interaction: {
+      GESTURE_UP: 1, GESTURE_DOWN: 2, GESTURE_RIGHT: 4,
+      onGesture: ({ callback }) => { gesture = callback }, offGesture: () => { gesture = null },
+      onDigitalCrown: () => {}, offDigitalCrown: () => {}
+    },
     ui, paginate, getDeviceInfo: () => ({ width: 466 }), BasePage: p => p,
     Page: p => { page = p },
     clearTimeout: id => timers.delete(id),
@@ -196,6 +202,12 @@ export function simulatedWatch(mic = {}) {
       now = until
     },
     idle: () => timers.size === 0,
+    // Swipe in alto o in basso; true se la pagina l'ha usato per sfogliare.
+    swipe: dir => !!gesture && gesture({ up: 1, down: 2, right: 4 }[dir]),
+    following: () => !!gesture,
+    // Sfoglia fino all'ultima pagina della risposta, dove stanno le azioni.
+    toEnd() { for (let i = 0; i < 30 && gesture; i++) gesture(1) },
+    dots: () => [...widgets].filter(item => item.type === 'rect'),
     touch: () => [...widgets].find(item => item.type === 'button' && item.w === 466).click_func(),
     click(text) {
       const buttons = [...widgets].filter(item => item.type === 'button')

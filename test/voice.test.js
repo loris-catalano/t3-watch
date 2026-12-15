@@ -30,7 +30,8 @@ async function dictate(mic) {
   return watch
 }
 
-const has = (watch, text) => watch.texts().some(t => t?.includes(text))
+// Le righe di una pagina sono scritte separate: si leggono insieme.
+const has = (watch, text) => watch.texts().filter(Boolean).join(' ').includes(text)
 const sends = watch => watch.requests.filter(r => r.method === 'audio')
 
 test('ponte: pezzi in ordine, ripetuti, mancanti e finale ripetuto', async () => {
@@ -419,7 +420,11 @@ test('+ Detta aggiunge parole alla bozza, e Annulla la lascia com’era', async 
   await watch.advance(5000)
   watch.click('+ Detta')
   await watch.advance(8000)
-  assert.ok(has(watch, 'prima parte seconda parte') && has(watch, 'Invia'))
+  // Bozza lunga: inizia in prima pagina, le azioni stanno in fondo.
+  assert.ok(has(watch, 'prima parte seconda parte') && !has(watch, 'Invia'))
+  watch.toEnd()
+  watch.verifyRound()
+  assert.ok(has(watch, 'Invia'))
   // Oltre il limite la bozza di prima resta raggiungibile, anche dopo una modifica ancora troppo lunga.
   watch.click('+ Detta')
   await watch.advance(8000)
@@ -432,9 +437,11 @@ test('+ Detta aggiunge parole alla bozza, e Annulla la lascia com’era', async 
   watch.click('Indietro')
   assert.ok(has(watch, 'prima parte seconda parte'))
   // Lo stesso quando è la tastiera ad allungare troppo una bozza valida.
+  watch.toEnd()
   watch.click('Modifica')
   watch.keyboard().onComplete(null, { data: 'y'.repeat(3001) })
   watch.click('Indietro')
+  watch.toEnd()
   watch.click('Invia')
   assert.equal(watch.requests.at(-1).text, 'prima parte seconda parte ' + 'x'.repeat(1990))
 })
@@ -454,6 +461,7 @@ test('tre riprese di fila nella stessa sessione usano un solo registratore', asy
   await watch.advance(0)
   watch.tap('0')
   await watch.advance(0)
+  watch.toEnd()
   watch.click('Rispondi')
   mic.text = 'terza'
   watch.click('Detta')
