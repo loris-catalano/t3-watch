@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
@@ -312,6 +313,39 @@ test('rifiuta chiave sbagliata, pacchetti scaduti, modificati e ripetuti', async
   assert.equal(called, 1)
 })
 
+test('una richiesta intercettata resta inutilizzabile dopo il riavvio del ponte', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 't3w-replay-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const key = randomBytes(32).toString('hex')
+  const replayFile = join(dir, 'replay.sqlite')
+  const nonce = randomBytes(23).toString('hex')
+  const body = JSON.stringify({ nonce, data: seal(key, nonce, { now: Date.now(), request: { method: 'menu' } }) })
+  let called = 0
+  const handle = () => { called++; return {} }
+  const first = watchServer(key, handle, { replayFile })
+  const url = await local(t, first)
+  assert.equal((await fetch(url + '/watch', { method: 'POST', body })).status, 200)
+  await new Promise(resolve => first.close(resolve))
+  const second = await local(t, watchServer(key, handle, { replayFile }))
+  assert.equal((await fetch(second + '/watch', { method: 'POST', body })).status, 409)
+  assert.equal(called, 1)
+})
+
+test('il percorso predefinito del pacchetto di installazione non è indovinabile', async t => {
+  const server = installer(Buffer.from('zip'))
+  const url = await local(t, server)
+  assert.equal((await fetch(url + '/dist/T3-Watch.zip')).status, 404)
+  assert.match(server.packagePath, /^\/[0-9a-f]{32}\/dist\/T3-Watch\.zip$/)
+  assert.equal(await (await fetch(url + server.packagePath)).text(), 'zip')
+})
+
+test('il pacchetto con la chiave non viene distribuito sulla rete locale senza VPN', () => {
+  const env = { ...process.env, T3_WATCH_TAILSCALE: '0', T3_WATCH_CONNECT: '0' }
+  const result = spawnSync(process.execPath, ['bridge/install.js'], { cwd: join(import.meta.dirname, '..'), env, encoding: 'utf8', timeout: 1000 })
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Tailscale/)
+})
+
 test('Mac spento: messaggio chiaro anche se la rete non risponde mai', async () => {
   const result = await exchange({ method: 'menu' }, { urls: ['http://a', 'http://b'], key: 'a'.repeat(64) },
     phone(), () => new Promise(() => {}), 20)
@@ -338,8 +372,9 @@ test('la chiave resta dopo un riavvio', t => {
 })
 
 test('il QR di installazione serve un solo archivio', async t => {
-  const url = await local(t, installer(Buffer.from('zip')))
-  assert.equal(await (await fetch(url + '/dist/T3-Watch.zip')).text(), 'zip')
+  const server = installer(Buffer.from('zip'))
+  const url = await local(t, server)
+  assert.equal(await (await fetch(url + server.packagePath)).text(), 'zip')
   assert.equal((await fetch(url + '/altro')).status, 404)
 })
 

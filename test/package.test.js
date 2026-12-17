@@ -26,7 +26,7 @@ test('il pacchetto Active 2 parla con il ponte locale e con T3 Connect', async t
   packages.listen(0, '127.0.0.1')
   await once(packages, 'listening')
   t.after(() => packages.close())
-  const response = await fetch('http://127.0.0.1:' + packages.address().port + '/dist/T3-Watch.zip')
+  const response = await fetch('http://127.0.0.1:' + packages.address().port + packages.packagePath)
   const pkg = join(dir, 't3.zip')
   const side = join(dir, 'app-side.zip')
   const device = join(dir, 'device.zip')

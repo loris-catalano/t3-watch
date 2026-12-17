@@ -4,13 +4,13 @@ Apri una chat di T3 Code dal polso con Amazfit Active 2 (rotondo): scegli il pro
 
 ## Installazione con T3 Connect
 
-Sul Mac, lascia attivo T3 Connect in **Condivisione e accesso**. Per preparare l'app che userà il tunnel Cloudflare già aperto da T3 Code, esegui nella cartella del progetto:
+Sul Mac, lascia attivo T3 Connect in **Condivisione e accesso**. Attiva Tailscale sul Mac e sul telefono nella stessa rete privata: serve per trasferire il pacchetto in sicurezza durante l'installazione. Per preparare l'app che userà il tunnel Cloudflare già aperto da T3 Code, esegui nella cartella del progetto:
 
 ```sh
 npm run installa:connect
 ```
 
-Per il primo caricamento collega il telefono e il Mac alla stessa rete locale. In Zepp apri **Modalità sviluppatore → Scansiona → Mini Program** e inquadra il QR. Se la modalità sviluppatore manca, in **Profilo → Impostazioni → Informazioni** tocca sette volte il logo Zepp. Quando l'app è sull'orologio premi Ctrl+C.
+In Zepp apri **Modalità sviluppatore → Scansiona → Mini Program** e inquadra il QR. Se la modalità sviluppatore manca, in **Profilo → Impostazioni → Informazioni** tocca sette volte il logo Zepp. Quando l'app è sull'orologio premi Ctrl+C. Puoi poi disattivare Tailscale: T3 Connect usa il tunnel di T3 Code.
 
 Sul Mac, avvia l'autorizzazione separata per Zepp:
 
@@ -24,7 +24,7 @@ Dopo l'installazione, l'orologio passa a Zepp via Bluetooth. Zepp chiama l'API M
 
 ## Installazione con il ponte locale
 
-Serve il telefono Android con l'orologio collegato a Zepp. Per usarlo a casa, collega telefono e Mac alla stessa rete e lancia nella cartella del progetto:
+Serve il telefono Android con l'orologio collegato a Zepp. Attiva Tailscale sul Mac e sul telefono nella stessa rete privata: il trasferimento iniziale del pacchetto, che contiene la chiave del ponte, avviene attraverso la VPN. Per usare il ponte a casa, collega anche telefono e Mac alla stessa rete locale e lancia nella cartella del progetto:
 
 ```sh
 npm run installa
@@ -36,7 +36,7 @@ Per installarlo e usarlo anche fuori casa, attiva Tailscale sul Mac e sul telefo
 T3_WATCH_TAILSCALE=1 npm run installa
 ```
 
-Questa build prova l'indirizzo privato Tailscale del Mac e, se presente al momento della build, anche il suo indirizzo di rete locale. Quando sei fuori casa puoi usare i dati mobili, con Tailscale attivo su entrambi i dispositivi.
+Questa build prova l'indirizzo privato Tailscale del Mac e, se presente al momento della build, anche il suo indirizzo di rete locale. Quando sei fuori casa puoi usare i dati mobili, con Tailscale attivo su entrambi i dispositivi. Con la prima build, dopo l'installazione puoi disattivare Tailscale e usare la rete locale.
 
 In Zepp apri la modalità sviluppatore dell'orologio, **Scansiona → Mini Program**, e inquadra il QR. Se la modalità non c'è, in **Profilo → Impostazioni → Informazioni** tocca sette volte il logo Zepp. Quando l'app è sull'orologio premi Ctrl+C.
 
@@ -87,7 +87,9 @@ Con T3 Connect, Zepp manda richieste HTTPS all'API MCP per elencare progetti e c
 
 L'orologio manda le richieste a Zepp via Bluetooth. Zepp contatta il ponte sul Mac (porta 47863) sulla rete locale o tramite la VPN Tailscale. Il ponte passa la richiesta alla CLI `t3` e rimanda la risposta lungo lo stesso percorso. Tailscale consente al telefono di raggiungere il Mac via Internet, senza aprire porte pubbliche sul router.
 
-I messaggi tra telefono e Mac sono cifrati con XSalsa20-Poly1305. Il ponte scarta richieste senza chiave, vecchie o ripetute. La chiave sta in `~/.config/t3-watch/key` e nel pacchetto installato, quindi tieni privati `watch/dist` e il QR. Installa su una rete locale fidata o tramite Tailscale, dove il download avviene sulla VPN tramite il percorso temporaneo del QR. Per cambiare chiave cancella il file e ripeti l'installazione nella modalità scelta.
+I messaggi tra telefono e Mac sono cifrati con XSalsa20-Poly1305. Il ponte scarta richieste senza chiave, vecchie o ripetute, anche dopo un riavvio. La chiave sta in `~/.config/t3-watch/key` e nel pacchetto installato, quindi non condividere `watch/dist` o il QR. L'installazione usa Tailscale e un percorso temporaneo casuale: il download HTTP passa all'interno della VPN. Non aprire la porta 47863 su Internet. Se la chiave è stata esposta, ferma il ponte con `npm run disattiva`, cancella il file della chiave e ripeti l'installazione su una rete Tailscale fidata.
+
+Il collegamento T3 Connect contiene un token con accesso alle chat: non condividerlo e fai attenzione agli appunti sincronizzati. **Scollega** nelle impostazioni di Zepp elimina la copia dal telefono; per revocare il token anche su T3 usa **Condivisione e accesso** in T3 Code.
 
 La CLI non elenca i progetti né le chat di tutti i progetti: il ponte li legge, in sola lettura, dal database locale di T3 (`~/.t3/userdata/statev2.sqlite`). I provider vengono dai file di stato che T3 scrive in `~/.t3/caches`, e la scelta fatta dall'orologio sta in `~/.config/t3-watch/provider`: cancella quel file per tornare a seguire T3. Un aggiornamento di T3 potrebbe cambiare questi formati; senza i file dei provider l'app funziona come prima, senza il pulsante. Come in T3, l'elenco esclude chat archiviate, subagenti e chat laterali.
 

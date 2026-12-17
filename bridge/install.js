@@ -29,24 +29,27 @@ export function roundPackage(dir = 'watch/dist') {
 // rotondo in memoria e chiudi il server dopo dieci minuti.
 const packagePath = '/dist/T3-Watch.zip'
 
-export function installer(pkg, path = packagePath) {
-  return createServer((req, res) => {
+export function installer(pkg, path = '/' + randomBytes(16).toString('hex') + packagePath) {
+  const server = createServer((req, res) => {
     if (req.method !== 'GET' || req.url.split('?')[0] !== path) {
       return res.writeHead(404).end()
     }
     res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': pkg.length })
     res.end(pkg)
   })
+  server.packagePath = path
+  return server
 }
 
 if (import.meta.main) {
-  const { hosts: [host], remote } = watchHosts()
-  // Il pacchetto contiene la chiave del ponte. In modalità remota, anche
-  // sulla rete privata serve il percorso casuale contenuto nel QR.
-  const path = remote ? '/' + randomBytes(16).toString('hex') + packagePath : packagePath
-  const server = installer(roundPackage(), path)
+  if (process.env.T3_WATCH_TAILSCALE !== '1') {
+    throw new Error('Per installare in sicurezza attiva Tailscale su Mac e telefono e usa npm run installa oppure npm run installa:connect.')
+  }
+  const { hosts: [host] } = watchHosts()
+  // Il percorso casuale è necessario anche sulla rete locale.
+  const server = installer(roundPackage())
   server.listen(0, host, () => {
-    qr.generate('zpkd1://' + host + ':' + server.address().port + path, { small: true })
+    qr.generate('zpkd1://' + host + ':' + server.address().port + server.packagePath, { small: true })
     console.log('In Zepp: Modalità sviluppatore → Scansiona → Mini Program. QR valido 10 minuti.')
     console.log('Quando T3 Watch è sull’orologio premi Ctrl+C. Non serve altro.')
     setTimeout(() => process.exit(), 600000).unref()

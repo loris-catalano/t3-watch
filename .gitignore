@@ -4,6 +4,8 @@ build/
 .zeus/
 .DS_Store
 *.log
+*.mp4
+*.mov
 .env*
 watch/app-side/host.js
 watch/shared/zml-*.js
