@@ -5,8 +5,8 @@ const version = '2026-07-28'
 const running = ['preparing', 'queued', 'starting', 'running']
 const ticket = () => 'watch-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2)
 const cut = (text, max) => Array.from(text).slice(0, max).join('')
-const pairAgain = 'Autorizzazione T3 scaduta o revocata. Ricollega T3 Watch in Zepp.'
-const unavailable = 'T3 Connect non risponde. Controlla T3 sul Mac e riprova.'
+const pairAgain = 'T3 authorization expired or revoked. Relink T3 Watch in Zepp.'
+const unavailable = 'T3 Connect is not responding. Check T3 on the Mac and try again.'
 
 class ConnectError extends Error {}
 
@@ -52,7 +52,7 @@ export function connectHandler(storage, send) {
 
   function handlerConfig() {
     const config = connectConfig(storage.getItem(connectSetting))
-    if (!config) throw new ConnectError('Apri T3 Watch nelle impostazioni di Zepp e incolla il collegamento T3 Connect.')
+    if (!config) throw new ConnectError('Open T3 Watch in the Zepp settings and paste the T3 Connect link.')
     if (Date.now() >= config.expiresAt) throw new ConnectError(pairAgain)
     if (linkedAccount !== config.token) providers = []
     linkedAccount = config.token
@@ -67,7 +67,7 @@ export function connectHandler(storage, send) {
         if (status === 401 || statusCode === 401) throw new ConnectError(pairAgain)
         const response = parseResponse(body)
         if (response?.error === 'invalid_mcp_credential') throw new ConnectError(pairAgain)
-        if (response?.result?.isError) throw new ConnectError('T3 ha rifiutato la richiesta. Controlla la chat e i permessi di T3 Watch in T3.')
+        if (response?.result?.isError) throw new ConnectError('T3 rejected the request. Check the chat and the T3 Watch permissions in T3.')
         if (!response?.result?.structuredContent) throw new ConnectError(unavailable)
         return response.result.structuredContent
       }
@@ -92,7 +92,7 @@ export function connectHandler(storage, send) {
         }))
         return { state: 'menu', ticket: ticket(), voice: false,
           projects: projects.filter(p => !p.archivedAt && !p.deletedAt)
-            .map(p => ({ id: p.id, title: cut(p.title === 'No project' ? 'Senza progetto' : p.title, 40) })),
+            .map(p => ({ id: p.id, title: cut(p.title, 40) })),
           providers, provider: providers.find(p => p.id === storage.getItem('connect-provider'))?.id ?? providers[0]?.id }
       }
 
@@ -102,7 +102,7 @@ export function connectHandler(storage, send) {
         })
         return { state: 'chats', next: nextCursor, chats: threads.map(t => ({
           id: t.threadId, title: cut(t.title, 80),
-          info: statusOf(t) === 'waiting' ? 'in attesa' : statusOf(t) === 'running' ? 'al lavoro' : cut(t.providerInstanceId ?? 'T3', 24)
+          info: statusOf(t) === 'waiting' ? 'waiting' : statusOf(t) === 'running' ? 'working' : cut(t.providerInstanceId ?? 'T3', 24)
         })) }
       }
 
@@ -110,25 +110,25 @@ export function connectHandler(storage, send) {
         const { thread, items } = await call('t3_thread_read', {
           threadId: request.chat, view: 'messages', limit: 8, runLimit: 1, maxCharsPerItem: 3500
         })
-        if (thread.threadId !== request.chat) throw new ConnectError('Chat non trovata in T3.')
+        if (thread.threadId !== request.chat) throw new ConnectError('Chat not found in T3.')
         const state = statusOf(thread)
         const base = { state, chat: request.chat, title: cut(thread.title, 80), ticket: ticket(), voice: false }
         if (state === 'running') return base
-        if (state === 'waiting') return { ...base, text: 'L’agente chiede una conferma. Rispondi da T3 sul telefono o sul Mac.' }
+        if (state === 'waiting') return { ...base, text: 'The agent is asking for confirmation. Reply from T3 on your phone or Mac.' }
         const messages = items.slice().reverse()
         const reply = messages.find(m => m.type === 'assistant_message' && !m.subagentId &&
           m.runId === thread.latestRunId && m.text?.trim())
         const prompt = messages.find(m => m.type === 'user_message' && m.text?.trim())
-        const text = reply ? cut(reply.text.trim(), 3500) + (reply.textTruncated ? '\n… Continua in T3 Code.' : '')
-          : 'Nessuna risposta.' + (prompt ? '\nUltimo messaggio: ' + cut(prompt.text.trim(), 300) : '')
+        const text = reply ? cut(reply.text.trim(), 3500) + (reply.textTruncated ? '\n… Continue in T3 Code.' : '')
+          : 'No reply.' + (prompt ? '\nLast message: ' + cut(prompt.text.trim(), 300) : '')
         return { ...base, text }
       }
 
       if (request.method === 'ask') {
         const message = typeof request.text === 'string' ? request.text.trim() : ''
-        if (!message || message.length > 3000) return { error: 'Usa da 1 a 3000 caratteri.' }
+        if (!message || message.length > 3000) return { error: 'Use 1 to 3000 characters.' }
         if (!request.project === !request.chat || !/^watch-[a-z0-9]+-[a-z0-9]+$/.test(request.ticket)) {
-          return { error: 'Sessione scaduta. Torna al menu e riprova.' }
+          return { error: 'Session expired. Go back to the menu and try again.' }
         }
         const clientRequestId = request.ticket
         const provider = providers.find(p => p.id === request.provider)
@@ -136,11 +136,11 @@ export function connectHandler(storage, send) {
           projectId: request.project, title: cut(message, 70), generateTitle: true, message, clientRequestId,
           ...(provider ? { modelSelection: { instanceId: provider.id, model: provider.model } } : {})
         }) : call('t3_thread_send', { threadId: request.chat, message, mode: 'queue', clientRequestId }))
-        if (!result.threadId || (request.chat && result.threadId !== request.chat)) throw new ConnectError('Chat non trovata in T3.')
+        if (!result.threadId || (request.chat && result.threadId !== request.chat)) throw new ConnectError('Chat not found in T3.')
         if (provider) storage.setItem('connect-provider', provider.id)
         return { state: 'running', chat: result.threadId, title: cut(message, 70), voice: false }
       }
-      return { error: 'Funzione non disponibile con T3 Connect.' }
+      return { error: 'Not available with T3 Connect.' }
     } catch (error) {
       return { error: error instanceof ConnectError ? error.message : unavailable }
     }
@@ -148,5 +148,5 @@ export function connectHandler(storage, send) {
 }
 
 export function connectExchange(handle, request) {
-  return limit(handle(request), 12500).catch(() => ({ error: 'T3 Connect non risponde. Riprova.' }))
+  return limit(handle(request), 12500).catch(() => ({ error: 'T3 Connect is not responding. Try again.' }))
 }

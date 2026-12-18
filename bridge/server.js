@@ -10,8 +10,8 @@ export function watchServer(key, handle, { replayFile = ':memory:' } = {}) {
   const expire = seen.prepare('DELETE FROM seen WHERE expiry < ?')
   const remember = seen.prepare('INSERT OR IGNORE INTO seen (nonce, expiry) VALUES (?, ?)')
   const windowMs = 120000
-  // Cifrato, ogni carattere del JSON ne occupa 4, e 3000 di prompt possono
-  // diventare 18000 nel JSON se sono tutti di controllo.
+  // Encrypted, each JSON character takes 4, and 3000 prompt characters can
+  // become 18000 in the JSON if they are all control characters.
   const maxBody = 80000
   const server = createServer({ requestTimeout: 10000, headersTimeout: 5000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')

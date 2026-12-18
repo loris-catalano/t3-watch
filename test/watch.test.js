@@ -5,61 +5,61 @@ import { setImmediate } from 'node:timers/promises'
 import { paginate } from '../watch/page/pages.js'
 import { simulatedWatch } from './simulated.js'
 
-test('nuova chat, voce di sistema, modifica, risposta e seguito su quadrante 466', async () => {
-  // Il Mac non sa trascrivere: Detta apre la tastiera vocale di sistema.
+test('new chat, system voice, edit, reply and follow-up on a 466 dial', async () => {
+  // The Mac cannot transcribe: Dictate opens the system voice keyboard.
   const watch = simulatedWatch({ mac: false })
-  // encryptKey blocca il firmware di Active 2 e riavvia l'orologio; TransferFile anche.
+  // encryptKey freezes the Active 2 firmware and restarts the watch; so does TransferFile.
   for (const name of ['index', 'recorder', 'ear']) {
     assert.doesNotMatch(readFileSync(new URL('../watch/page/' + name + '.js', import.meta.url), 'utf8'), /@zos\/(crypto|ble\/TransferFile)/)
   }
   watch.page.build()
   watch.verifyRound()
   assert.equal(watch.requests.length, 0)
-  watch.click('Nuova chat')
+  watch.click('New chat')
   watch.verifyRound()
   await setImmediate()
   watch.verifyRound()
   watch.click('>')
   watch.verifyRound()
   watch.click('<')
-  watch.click('negozio')
+  watch.click('shop')
   watch.verifyRound()
-  watch.click('Detta')
+  watch.click('Dictate')
   assert.equal(watch.keyboard().inputType, 4)
-  watch.keyboard().onComplete(null, { data: 'prova' })
+  watch.keyboard().onComplete(null, { data: 'test' })
   watch.verifyRound()
-  watch.click('Modifica')
-  assert.equal(watch.keyboard().text, 'prova')
-  watch.keyboard().onComplete(null, { data: 'modificato' })
-  watch.click('Invia')
+  watch.click('Edit')
+  assert.equal(watch.keyboard().text, 'test')
+  watch.keyboard().onComplete(null, { data: 'edited' })
+  watch.click('Send')
   await setImmediate()
-  assert.equal(JSON.stringify(watch.requests[1]), JSON.stringify({ method: 'ask', ticket: 'uno', text: 'modificato', project: 'p1' }))
+  assert.equal(JSON.stringify(watch.requests[1]), JSON.stringify({ method: 'ask', ticket: 'one', text: 'edited', project: 'p1' }))
   watch.verifyRound()
   watch.tick()
-  assert.ok(watch.texts().includes('T3 sta lavorando…'))
-  assert.equal(JSON.stringify(watch.requests[2]), JSON.stringify({ method: 'show', chat: 'nuova' }))
+  assert.ok(watch.texts().includes('T3 is working…'))
+  assert.equal(JSON.stringify(watch.requests[2]), JSON.stringify({ method: 'show', chat: 'new' }))
   await setImmediate()
   watch.verifyRound()
-  // Risposta a pagine: le azioni compaiono solo in fondo.
-  assert.ok(!watch.texts().includes('Rispondi'))
+  // Paged reply: the actions appear only at the bottom.
+  assert.ok(!watch.texts().includes('Reply'))
   assert.equal(watch.swipe('up'), true)
   watch.verifyRound()
   watch.toEnd()
   watch.verifyRound()
-  // Il seguito va nella stessa chat, senza progetto.
-  watch.click('Rispondi')
+  // The follow-up goes to the same chat, without a project.
+  watch.click('Reply')
   watch.verifyRound()
-  watch.click('Scrivi')
+  watch.click('Type')
   assert.equal(watch.keyboard().inputType, 2)
-  watch.keyboard().onComplete(null, { data: 'continua' })
-  watch.click('Invia')
-  assert.equal(watch.requests.at(-1).ticket, 'due')
+  watch.keyboard().onComplete(null, { data: 'continue' })
+  watch.click('Send')
+  assert.equal(watch.requests.at(-1).ticket, 'two')
   assert.equal(watch.requests.at(-1).project, undefined)
-  assert.equal(watch.requests.at(-1).chat, 'nuova')
+  assert.equal(watch.requests.at(-1).chat, 'new')
   watch.page.onDestroy()
 })
 
-test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', async () => {
+test('chat list: show more, open, reply there and return to the same spot', async () => {
   const watch = simulatedWatch()
   const titles = () => watch.list().data_array.map(row => row.title)
   watch.page.build()
@@ -67,35 +67,35 @@ test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', 
   await setImmediate()
   watch.verifyRound()
   assert.equal(titles().length, 14)
-  assert.deepEqual([titles()[1], ...titles().slice(-2)], ['Menu', 'Mostra altre', 'Menu'])
-  // Il titolo lungo occupa due righe separate, perché l'elenco non va a capo.
+  assert.deepEqual([titles()[1], ...titles().slice(-2)], ['Menu', 'Show more', 'Menu'])
+  // The long title takes two separate lines, because the list does not wrap.
   const long = watch.list().data_array.filter(row => row.more)
   assert.ok(long.length > 5 && long.some(row => row.more.endsWith('…')))
   assert.ok(watch.list().data_array.every(row => row.title.length <= 24 && row.more.length <= 24))
-  // L'elenco resta lo stesso oggetto, quindi non perde la posizione.
+  // The list stays the same object, so it keeps its position.
   const before = watch.list()
-  watch.tap('Mostra altre')
-  assert.ok(titles().includes('Un attimo…'))
+  watch.tap('Show more')
+  assert.ok(titles().includes('One moment…'))
   await setImmediate()
   assert.equal(watch.list(), before)
   assert.equal(before.on_page, 1)
-  assert.deepEqual([...watch.requests.at(-1).after], ['ora', 'c9'])
+  assert.deepEqual([...watch.requests.at(-1).after], ['now', 'c9'])
   assert.equal(titles().length, 23)
-  assert.ok(!titles().includes('Mostra altre') && !titles().includes('Un attimo…'))
+  assert.ok(!titles().includes('Show more') && !titles().includes('One moment…'))
   watch.verifyRound()
-  // Solo ora si legge una chat, e tutto il resto riguarda quella.
+  // Only now is a chat read, and everything else concerns that one.
   assert.ok(watch.requests.every(r => r.method === 'chats'))
   watch.tap('10')
   assert.equal(JSON.stringify(watch.requests.at(-1)), JSON.stringify({ method: 'show', chat: 'c10' }))
   await setImmediate()
   watch.verifyRound()
   watch.toEnd()
-  watch.click('Rispondi')
+  watch.click('Reply')
   watch.verifyRound()
-  watch.click('Scrivi')
-  watch.keyboard().onComplete(null, { data: 'continua' })
-  watch.click('Invia')
-  assert.equal(JSON.stringify(watch.requests.at(-1)), JSON.stringify({ method: 'ask', ticket: 'due', text: 'continua', chat: 'c10' }))
+  watch.click('Type')
+  watch.keyboard().onComplete(null, { data: 'continue' })
+  watch.click('Send')
+  assert.equal(JSON.stringify(watch.requests.at(-1)), JSON.stringify({ method: 'ask', ticket: 'two', text: 'continue', chat: 'c10' }))
   await setImmediate()
   watch.verifyRound()
   watch.tick()
@@ -105,77 +105,77 @@ test('elenco chat: mostra altre, apri, rispondi lì e torna allo stesso punto', 
   watch.toEnd()
   watch.click('Chat')
   assert.equal(watch.requests.length, count)
-  // Lo stesso elenco, solo nascosto nel frattempo: la posizione la tiene il firmware.
+  // The same list, only hidden in the meantime: the firmware keeps the position.
   assert.equal(watch.list(), before)
-  assert.ok(!watch.texts().includes('Rispondi'))
+  assert.ok(!watch.texts().includes('Reply'))
   assert.equal(titles().length, 23)
   watch.tap('Menu')
-  assert.ok(watch.texts().includes('Nuova chat'))
+  assert.ok(watch.texts().includes('New chat'))
   assert.equal(watch.list(), undefined)
   watch.page.onDestroy()
 })
 
-test('provider: visibile prima di dettare, si cambia in due tocchi e resta scelto', async () => {
-  const providers = ['Claude personale', 'Claude Lavoro', 'Codex', 'Cursor'].map((title, i) => ({ id: 'v' + i, title, info: 'Modello ' + i }))
+test('provider: visible before dictating, changed in two taps and kept', async () => {
+  const providers = ['Claude personal', 'Claude Work', 'Codex', 'Cursor'].map((title, i) => ({ id: 'v' + i, title, info: 'Model ' + i }))
   const watch = simulatedWatch({ providers })
   const open = async () => {
-    watch.click('Nuova chat')
+    watch.click('New chat')
     await setImmediate()
-    watch.click('negozio')
+    watch.click('shop')
     watch.verifyRound()
   }
   watch.page.build()
   await open()
-  assert.ok(watch.texts().includes('Claude personale') && watch.texts().includes('negozio'))
-  watch.click('Modello 0 · cambia')
+  assert.ok(watch.texts().includes('Claude personal') && watch.texts().includes('shop'))
+  watch.click('Model 0 · change')
   watch.verifyRound()
   assert.ok(watch.texts().includes('Codex') && !watch.texts().includes('Cursor'))
-  // Chiudi non cambia nulla.
+  // Close changes nothing.
   watch.click('>')
   watch.verifyRound()
-  watch.click('Chiudi')
-  assert.ok(watch.texts().includes('Claude personale'))
-  watch.click('Claude personale')
+  watch.click('Close')
+  assert.ok(watch.texts().includes('Claude personal'))
+  watch.click('Claude personal')
   watch.click('>')
   watch.click('Cursor')
-  assert.ok(watch.texts().includes('Modello 3 · cambia') && watch.texts().includes('Detta'))
-  // L'elenco si riapre sulla pagina del provider scelto.
+  assert.ok(watch.texts().includes('Model 3 · change') && watch.texts().includes('Dictate'))
+  // The list reopens on the page of the chosen provider.
   watch.click('Cursor')
-  assert.ok(watch.texts().includes('Modello 3') && !watch.texts().includes('Codex'))
-  watch.click('Chiudi')
+  assert.ok(watch.texts().includes('Model 3') && !watch.texts().includes('Codex'))
+  watch.click('Close')
   watch.click('Menu')
   await open()
   assert.ok(watch.texts().includes('Cursor'))
-  watch.click('Scrivi')
-  watch.keyboard().onComplete(null, { data: 'prova' })
-  watch.click('Invia')
+  watch.click('Type')
+  watch.keyboard().onComplete(null, { data: 'test' })
+  watch.click('Send')
   assert.equal(watch.requests.at(-1).provider, 'v3')
   await setImmediate()
   watch.tick()
   await setImmediate()
-  // In una chat aperta il provider non si cambia.
+  // In an open chat the provider cannot be changed.
   watch.toEnd()
-  watch.click('Rispondi')
-  assert.ok(!watch.texts().some(text => /cambia/.test(text)))
-  watch.click('Scrivi')
-  watch.keyboard().onComplete(null, { data: 'ancora' })
-  watch.click('Invia')
-  assert.equal(watch.requests.at(-1).chat, 'nuova')
+  watch.click('Reply')
+  assert.ok(!watch.texts().some(text => /change/.test(text)))
+  watch.click('Type')
+  watch.keyboard().onComplete(null, { data: 'again' })
+  watch.click('Send')
+  assert.equal(watch.requests.at(-1).chat, 'new')
   assert.equal(watch.requests.at(-1).provider, undefined)
   watch.page.onDestroy()
 })
 
-test('con un solo provider non c’è nulla da scegliere', async () => {
-  const watch = simulatedWatch({ providers: [{ id: 'v0', title: 'Claude', info: 'Modello' }] })
+test('with a single provider there is nothing to choose', async () => {
+  const watch = simulatedWatch({ providers: [{ id: 'v0', title: 'Claude', info: 'Model' }] })
   watch.page.build()
-  watch.click('Nuova chat')
+  watch.click('New chat')
   await setImmediate()
-  watch.click('casa')
-  assert.ok(watch.texts().includes('Nuova chat') && !watch.texts().includes('Claude'))
+  watch.click('home')
+  assert.ok(watch.texts().includes('New chat') && !watch.texts().includes('Claude'))
   watch.page.onDestroy()
 })
 
-test('anche codice, righe e caratteri Unicode si ricompongono senza perdite', () => {
+test('code, lines and Unicode characters are reassembled without loss', () => {
   const text = 'Test 👋\n è OK  ' + 'x'.repeat(1200) + '😃'.repeat(123)
   for (const limit of [1, 21, 100, 177]) {
     const pages = paginate(text, chunk => chunk.length <= limit)
@@ -184,22 +184,22 @@ test('anche codice, righe e caratteri Unicode si ricompongono senza perdite', ()
   }
 })
 
-test('errori: si può riprovare o tornare al menu, e una risposta tardiva non disturba', async () => {
+test('errors: you can retry or go back to the menu, and a late reply does no harm', async () => {
   const watch = simulatedWatch()
   let resolve
   watch.page.request = () => new Promise(ok => { resolve = ok })
   watch.page.build()
   assert.equal(watch.page.bright, 60000)
-  watch.click('Nuova chat')
+  watch.click('New chat')
   watch.tick()
-  assert.ok(watch.texts().some(text => text.includes('Apri Zepp')))
+  assert.ok(watch.texts().some(text => text.includes('Open Zepp')))
   watch.verifyRound()
-  watch.click('Riprova')
+  watch.click('Retry')
   watch.click('Menu')
   resolve({ state: 'menu', projects: [], ticket: 'x' })
   await setImmediate()
   assert.ok(watch.texts().includes('Chat'))
-  for (const answer of [{ state: 'chats', chats: [] }, { state: 'waiting', chat: 'x', title: 'x', text: 'Rispondi da T3' }, { error: 'Mac non raggiungibile.' }]) {
+  for (const answer of [{ state: 'chats', chats: [] }, { state: 'waiting', chat: 'x', title: 'x', text: 'Reply from T3' }, { error: 'Mac unreachable.' }]) {
     watch.click('Chat')
     resolve(answer)
     await setImmediate()

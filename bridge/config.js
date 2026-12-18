@@ -6,7 +6,7 @@ import { join } from 'node:path'
 export const port = 47863
 export const dir = join(homedir(), '.config/t3-watch')
 
-// Una chiave per sempre, condivisa tra questo Mac e l'app installata.
+// One key forever, shared between this Mac and the installed app.
 export function loadKey(folder = dir) {
   mkdirSync(folder, { recursive: true, mode: 0o700 })
   const file = join(folder, 'key')
@@ -14,6 +14,6 @@ export function loadKey(folder = dir) {
     writeFileSync(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 })
   } catch (error) { if (error.code !== 'EEXIST') throw error }
   const key = readFileSync(file, 'utf8').trim()
-  if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Chiave non valida in ' + file)
+  if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('Invalid key in ' + file)
   return key
 }

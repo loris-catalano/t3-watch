@@ -1,23 +1,23 @@
 {
   "name": "t3-watch",
   "version": "0.9.0",
-  "description": "Dettatura e lettura dei messaggi di T3 Code su Amazfit Active 2",
+  "description": "Dictation and reading of T3 Code messages on Amazfit Active 2",
   "scripts": {
     "build": "rm -rf watch/dist && cd watch && zpm preview -p \"$PWD\" --jsc bin --prune --compress true --no-ip --sources 8913152 8913153 8913155 8913159 10092800 10092801 10092803 10092807 10617091",
-    "installa": "npm run build && npm run attiva && T3_WATCH_TAILSCALE=1 node bridge/install.js",
-    "installa:connect": "T3_WATCH_CONNECT=1 npm run build && T3_WATCH_TAILSCALE=1 node bridge/install.js",
-    "autorizza:connect": "node bridge/authorize.js",
+    "setup": "npm run build && npm run enable && T3_WATCH_TAILSCALE=1 node bridge/install.js",
+    "setup:connect": "T3_WATCH_CONNECT=1 npm run build && T3_WATCH_TAILSCALE=1 node bridge/install.js",
+    "authorize:connect": "node bridge/authorize.js",
     "test": "node --test test/*.test.js",
     "start": "node bridge/start.js",
     "zeus": "cd watch && zeus preview --local -t \"Amazfit Active 2 (Round)\"",
     "pretest": "npm run build",
-    "produzione": "cd watch && zeus build",
+    "production": "cd watch && zeus build",
     "prebuild": "npm run prepare-watch",
     "prezeus": "npm run prepare-watch",
-    "preproduzione": "npm run prepare-watch",
+    "preproduction": "npm run prepare-watch",
     "prepare-watch": "node bridge/host.js && esbuild node_modules/@zeppos/zml/dist/zml-app.js node_modules/@zeppos/zml/dist/zml-page.js node_modules/@zeppos/zml/dist/zml-side.js --target=es2019 --format=esm --outdir=watch/shared",
-    "attiva": "node bridge/service.js",
-    "disattiva": "node bridge/service.js off"
+    "enable": "node bridge/service.js",
+    "disable": "node bridge/service.js off"
   },
   "type": "module",
   "devDependencies": {

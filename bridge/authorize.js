@@ -11,7 +11,7 @@ const redirect = 'http://127.0.0.1/callback'
 
 async function json(url, options = {}) {
   const response = await fetch(url, { ...options, redirect: 'error', signal: AbortSignal.timeout(6000) })
-  if (!response.ok) throw new Error('T3 Code ha risposto con HTTP ' + response.status + ' su ' + new URL(url).pathname + '.')
+  if (!response.ok) throw new Error('T3 Code answered with HTTP ' + response.status + ' on ' + new URL(url).pathname + '.')
   return response.json()
 }
 
@@ -19,11 +19,11 @@ const post = (url, body) => json(url, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
 })
 
-// Legge solo le regole del connettore T3 gestito. La credenziale di
-// cloudflared e le sessioni dei client già connessi non servono.
+// Reads only the rules of the managed T3 connector. The cloudflared
+// credential and the sessions of already connected clients are not needed.
 async function runningEndpoint() {
   const { origin } = JSON.parse(readFileSync(join(homedir(), '.t3/userdata/server-runtime.json'), 'utf8'))
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Avvia T3 Code su questo Mac.')
+  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(origin)) throw new Error('Start T3 Code on this Mac.')
   const processes = execFileSync('/bin/ps', ['-axo', 'pid=,comm='], { encoding: 'utf8' })
   const urls = new Set()
   for (const match of processes.matchAll(/^\s*(\d+)\s+.*\/\.t3\/tools\/cloudflared\/.*\/cloudflared$/gm)) {
@@ -37,7 +37,7 @@ async function runningEndpoint() {
       }
     } catch {}
   }
-  if (urls.size !== 1) throw new Error('Tunnel T3 Connect non rilevato. Controlla Condivisione e accesso in T3 Code.')
+  if (urls.size !== 1) throw new Error('T3 Connect tunnel not detected. Check Sharing and access in T3 Code.')
   return { origin, url: [...urls][0] }
 }
 
@@ -51,14 +51,14 @@ async function authorize() {
     response_types: ['code'], token_endpoint_auth_method: 'none'
   })
 
-  // Equivale a usare un codice monouso nella pagina di consenso di T3.
-  // Il codice e il verificatore PKCE restano su loopback.
+  // Equivalent to using a one-time code on the T3 consent page.
+  // The code and the PKCE verifier stay on loopback.
   const pairing = JSON.parse(execFileSync('t3', [
     'auth', 'pairing', 'create', ...scopes.flatMap(scope => ['--scope', scope]),
     '--ttl', '2m', '--label', 'T3 Watch', '--json'
   ], { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }))
   const pairingCode = pairing.code ?? pairing.token ?? pairing.credential
-  if (!pairingCode) throw new Error('T3 Code non ha emesso il codice monouso.')
+  if (!pairingCode) throw new Error('T3 Code did not issue the one-time code.')
   const approval = await post(origin + '/oauth/mcp/decision', {
     authorization: { response_type: 'code', client_id: clientId, redirect_uri: redirect, state, resource,
       code_challenge: createHash('sha256').update(verifier).digest('base64url'),
@@ -68,7 +68,7 @@ async function authorize() {
   const callback = new URL(approval.redirectTo)
   const params = callback.searchParams
   if (callback.origin + callback.pathname !== redirect || params.get('state') !== state ||
-      params.get('iss') !== origin || !params.get('code')) throw new Error('Autorizzazione T3 Watch non valida.')
+      params.get('iss') !== origin || !params.get('code')) throw new Error('Invalid T3 Watch authorization.')
 
   const token = await json(origin + '/oauth/mcp/token', { method: 'POST', body: new URLSearchParams({
     grant_type: 'authorization_code', client_id: clientId, redirect_uri: redirect, resource,
@@ -78,18 +78,18 @@ async function authorize() {
   try {
     const config = connectConfig(data)
     if (!config || !scopes.every(scope => token.scope?.split(' ').includes(scope))) {
-      throw new Error('T3 Code ha restituito un’autorizzazione non valida.')
+      throw new Error('T3 Code returned an invalid authorization.')
     }
     const { url: localUrl, ...options } = toolRequest({ ...config, url: resource }, 't3_project_list', { limit: 1 })
     const result = await json(localUrl, options)
-    if (!Array.isArray(result.result?.structuredContent?.projects)) throw new Error('La lettura dei progetti via MCP non è riuscita.')
+    if (!Array.isArray(result.result?.structuredContent?.projects)) throw new Error('Reading projects over MCP failed.')
     execFileSync('/usr/bin/pbcopy', { input: data })
   } catch (error) {
     await fetch(origin + '/oauth/mcp/revoke', { method: 'POST', body: new URLSearchParams({ token: token.access_token }),
       signal: AbortSignal.timeout(3000) }).catch(() => {})
     throw error
   }
-  console.log('Collegamento T3 Watch copiato negli appunti del Mac. Incollalo sul telefono in Zepp → T3 Watch → Collega T3 Connect.')
+  console.log('T3 Watch link copied to the Mac clipboard. Paste it on your phone in Zepp → T3 Watch → Link T3 Connect.')
 }
 
 try {

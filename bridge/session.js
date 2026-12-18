@@ -7,18 +7,18 @@ function cut(text, max, end = '…') {
 
 function ago(time) {
   const minutes = Math.floor((Date.now() - Date.parse(time)) / 60000)
-  if (minutes < 1) return 'ora'
-  if (minutes < 60) return minutes + ' min fa'
-  return minutes < 1440 ? Math.floor(minutes / 60) + ' h fa' : Math.floor(minutes / 1440) + ' g fa'
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return minutes + ' min ago'
+  return minutes < 1440 ? Math.floor(minutes / 60) + ' h ago' : Math.floor(minutes / 1440) + ' d ago'
 }
 
-const projectTitle = title => title === 'No project' ? 'Senza progetto' : cut(title, 40)
-const outcomes = { failed: 'errore', interrupted: 'interrotta', cancelled: 'annullata' }
+const projectTitle = title => cut(title, 40)
+const outcomes = { failed: 'failed', interrupted: 'interrupted', cancelled: 'cancelled' }
 const same = (a, b) => ['ticket', 'text', 'project', 'chat', 'provider'].every(key => a?.[key] === b?.[key])
 
-// Lo stato delle chat sta in T3 e l'orologio dice sempre quale chat usare. Il
-// biglietto vale per un invio: ripetere una richiesta persa non la duplica.
-// voice è la dettatura del Mac: se manca, l'orologio usa la voce di sistema.
+// Chat state lives in T3 and the watch always says which chat to use. The
+// ticket is good for one send: repeating a lost request does not duplicate it.
+// voice is the Mac's dictation: if missing, the watch uses the system voice.
 export function session(agent, voice) {
   let ticket = randomUUID()
   let last
@@ -27,19 +27,19 @@ export function session(agent, voice) {
     const { thread, messages } = await agent.show(chat)
     const base = { chat, title: cut(thread.title, 80), ticket, voice: !!voice }
     if (thread.pendingRequestCount || thread.status === 'waiting') {
-      return { ...base, state: 'waiting', text: 'L’agente chiede una conferma. Rispondi da T3 sul telefono o sul Mac.' }
+      return { ...base, state: 'waiting', text: 'The agent is asking for confirmation. Reply from T3 on your phone or Mac.' }
     }
     if (['preparing', 'queued', 'starting', 'running'].includes(thread.status)) return { ...base, state: 'running' }
-    // Le chat importate non hanno esecuzioni: lì runId è vuoto da entrambe le parti.
+    // Imported chats have no runs: there runId is empty on both sides.
     const run = thread.latestRunId ?? null
     const reply = messages.findLast(m => m.role === 'assistant' && (m.runId ?? null) === run && m.text?.trim())
-    if (reply) return { ...base, state: 'reply', text: cut(reply.text.trim(), 3500, '\n… Continua in T3 Code.') }
+    if (reply) return { ...base, state: 'reply', text: cut(reply.text.trim(), 3500, '\n… Continue in T3 Code.') }
     const prompt = messages.findLast(m => m.role === 'user')?.text?.trim()
     const outcome = outcomes[thread.status]
     return {
       ...base, state: 'reply',
-      text: 'Nessuna risposta' + (outcome ? ' (' + outcome + ')' : '') + '.' +
-        (prompt ? '\nUltimo messaggio: ' + cut(prompt, 300) : '')
+      text: 'No reply' + (outcome ? ' (' + outcome + ')' : '') + '.' +
+        (prompt ? '\nLast message: ' + cut(prompt, 300) : '')
     }
   }
 
@@ -51,22 +51,22 @@ export function session(agent, voice) {
 
   async function ask({ ticket: used, text, project, chat, provider }) {
     text = typeof text === 'string' ? text.trim() : ''
-    if (!text || text.length > 3000) return { error: 'Usa da 1 a 3000 caratteri.' }
-    if (!project === !chat) return { error: 'Scegli una chat o un progetto.' }
+    if (!text || text.length > 3000) return { error: 'Use 1 to 3000 characters.' }
+    if (!project === !chat) return { error: 'Choose a chat or a project.' }
     const request = { ticket: used, text, project, chat, provider }
     if (!same(request, last)) {
-      const expired = { error: 'Sessione scaduta. Torna al menu e riprova.' }
+      const expired = { error: 'Session expired. Go back to the menu and try again.' }
       if (used !== ticket) return expired
       if (project) {
-        if (!agent.projects().some(p => p.id === project)) return { error: 'Progetto non trovato in T3.' }
+        if (!agent.projects().some(p => p.id === project)) return { error: 'Project not found in T3.' }
         if (provider !== undefined && !agent.providers().some(p => p.id === provider)) {
-          return { error: 'Provider non più disponibile in T3. Torna al menu e scegline un altro.' }
+          return { error: 'Provider no longer available in T3. Go back to the menu and choose another.' }
         }
       } else {
-        if (!agent.exists(chat)) return { error: 'Chat non trovata in T3.' }
-        if ((await show(chat)).state !== 'reply') return { error: 'La chat è occupata. Attendi la risposta.' }
+        if (!agent.exists(chat)) return { error: 'Chat not found in T3.' }
+        if ((await show(chat)).state !== 'reply') return { error: 'The chat is busy. Wait for the reply.' }
       }
-      // Ricontrolla: la stessa richiesta può arrivare due volte durante l'attesa.
+      // Check again: the same request can arrive twice while waiting.
       if (used === ticket) {
         ticket = randomUUID()
         last = { ...request, sent: deliver(request) }
@@ -75,13 +75,13 @@ export function session(agent, voice) {
     let sent
     try { sent = await last.sent } catch (error) {
       console.error(new Date().toISOString(), error.message)
-      if (error.uncertain) return { error: 'Invio incerto. Controlla in T3 prima di ripetere.' }
-      // Nulla è partito: lo stesso biglietto può riprovare.
+      if (error.uncertain) return { error: 'Send uncertain. Check in T3 before repeating.' }
+      // Nothing was sent: the same ticket can retry.
       if (last?.ticket === used) {
         ticket = used
         last = undefined
       }
-      return { error: 'Invio non riuscito. Apri T3 sul Mac e riprova.' }
+      return { error: 'Send failed. Open T3 on the Mac and try again.' }
     }
     return show(sent)
   }
@@ -103,19 +103,19 @@ export function session(agent, voice) {
           chats: chats.map(c => ({
             id: c.id, title: cut(c.title, 80),
             info: cut(projectTitle(c.project), 18) + ' · ' +
-              (c.run === 'waiting' ? 'in attesa' : c.run ? 'al lavoro' : ago(c.updated))
+              (c.run === 'waiting' ? 'waiting' : c.run ? 'working' : ago(c.updated))
           }))
         }
       }
       if (request?.method === 'show') {
-        return agent.exists(request.chat) ? await show(request.chat) : { error: 'Chat non trovata in T3.' }
+        return agent.exists(request.chat) ? await show(request.chat) : { error: 'Chat not found in T3.' }
       }
       if (request?.method === 'ask') return await ask(request)
       if (request?.method === 'audio' && voice) return await voice(request)
-      return { error: 'App da aggiornare. Esegui npm run installa sul Mac.' }
+      return { error: 'App needs updating. Run npm run setup on the Mac.' }
     } catch (error) {
       console.error(new Date().toISOString(), error.message)
-      return { error: 'T3 non risponde. Aprilo sul Mac e riprova.' }
+      return { error: 'T3 is not responding. Open it on the Mac and try again.' }
     }
   }
 }

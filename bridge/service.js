@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { buildTranscriber } from './voice.js'
 
-// Avvia il ponte all'accesso e lo riavvia se si ferma.
+// Starts the bridge at login and restarts it if it stops.
 const label = 'local.t3-watch'
 const file = join(homedir(), 'Library/LaunchAgents', label + '.plist')
 const log = join(homedir(), 'Library/Logs/t3-watch.log')
@@ -14,7 +14,7 @@ const path = [join(homedir(), '.local/bin'), dirname(process.execPath), '/usr/bi
 
 const off = process.argv[2] === 'off'
 const language = off || buildTranscriber()
-// Lingua diversa da quella del Mac: T3_WATCH_LANG=en-US npm run attiva
+// A language other than the Mac's: T3_WATCH_LANG=en-US npm run enable
 const chosen = process.env.T3_WATCH_LANG
 
 const launchctl = (...args) => execFileSync('/bin/launchctl', args, { stdio: 'pipe' })
@@ -22,7 +22,7 @@ try { launchctl('bootout', domain + '/' + label) } catch {}
 
 if (off) {
   rmSync(file, { force: true })
-  console.log('Ponte disattivato.')
+  console.log('Bridge disabled.')
 } else {
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, `<?xml version="1.0" encoding="UTF-8"?>
@@ -40,14 +40,14 @@ if (off) {
   <key>StandardErrorPath</key><string>${xml(log)}</string>
 </dict></plist>
 `)
-  // bootout è asincrono: launchd può rifiutare il nuovo avvio per un istante.
+  // bootout is asynchronous: launchd may refuse the new start for a moment.
   for (let attempt = 0; ; attempt++) {
     try { launchctl('bootstrap', domain, file); break } catch (error) {
       if (attempt === 10) throw error
       await new Promise(resolve => setTimeout(resolve, 500))
     }
   }
-  console.log('Ponte attivo. Parte da solo a ogni accesso al Mac.')
-  console.log(language ? 'Dettatura automatica pronta (' + language + ').'
-    : 'Dettatura automatica non disponibile: servono macOS 26 e gli strumenti Swift (xcode-select --install). Resta la voce di sistema.')
+  console.log('Bridge enabled. It starts by itself at every Mac login.')
+  console.log(language ? 'Automatic dictation ready (' + language + ').'
+    : 'Automatic dictation unavailable: it needs macOS 26 and the Swift tools (xcode-select --install). The system voice is still available.')
 }

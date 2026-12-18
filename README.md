@@ -1,114 +1,114 @@
 # T3 Watch
 
-Apri una chat di T3 Code dal polso con Amazfit Active 2 (rotondo): scegli il progetto, detta o scrivi, leggi la risposta e rispondi.
+Open a T3 Code chat from your wrist with the Amazfit Active 2 (round): pick the project, dictate or type, read the reply and answer.
 
-## Installazione con T3 Connect
+## Install with T3 Connect
 
-Sul Mac, lascia attivo T3 Connect in **Condivisione e accesso**. Attiva Tailscale sul Mac e sul telefono nella stessa rete privata: serve per trasferire il pacchetto in sicurezza durante l'installazione. Per preparare l'app che userà il tunnel Cloudflare già aperto da T3 Code, esegui nella cartella del progetto:
-
-```sh
-npm run installa:connect
-```
-
-In Zepp apri **Modalità sviluppatore → Scansiona → Mini Program** e inquadra il QR. Se la modalità sviluppatore manca, in **Profilo → Impostazioni → Informazioni** tocca sette volte il logo Zepp. Quando l'app è sull'orologio premi Ctrl+C. Puoi poi disattivare Tailscale: T3 Connect usa il tunnel di T3 Code.
-
-Sul Mac, avvia l'autorizzazione separata per Zepp:
+On the Mac, keep T3 Connect enabled in **Sharing and access**. Turn on Tailscale on the Mac and the phone, on the same private network: it is needed to transfer the package securely during installation. To prepare the app that will use the Cloudflare tunnel T3 Code already opened, run in the project folder:
 
 ```sh
-npm run autorizza:connect
+npm run setup:connect
 ```
 
-Il comando rileva il tunnel esistente e autorizza T3 Watch in modalità supervisionata tramite il codice monouso di T3 Code. Verifica l'accesso all'API e mette il collegamento negli appunti del Mac. Incollalo sul telefono in **Zepp → T3 Watch → Collega T3 Connect**. Tieni privato il collegamento. Alla scadenza, ripeti l'autorizzazione senza reinstallare l'app. Puoi revocarla da **Condivisione e accesso** in T3 Code.
+In Zepp open **Developer mode → Scan → Mini Program** and scan the QR code. If developer mode is missing, in **Profile → Settings → About** tap the Zepp logo seven times. When the app is on the watch, press Ctrl+C. You can then turn Tailscale off: T3 Connect uses the T3 Code tunnel.
 
-Dopo l'installazione, l'orologio passa a Zepp via Bluetooth. Zepp chiama l'API MCP di T3 Code tramite il suo tunnel Cloudflare e può usare i dati mobili. Nella modalità T3 Connect, **Detta** apre la voce di sistema dell'orologio. Il Mac deve essere acceso, sveglio, connesso a Internet e con T3 aperto. Zepp deve restare attivo sul telefono.
-
-## Installazione con il ponte locale
-
-Serve il telefono Android con l'orologio collegato a Zepp. Attiva Tailscale sul Mac e sul telefono nella stessa rete privata: il trasferimento iniziale del pacchetto, che contiene la chiave del ponte, avviene attraverso la VPN. Per usare il ponte a casa, collega anche telefono e Mac alla stessa rete locale e lancia nella cartella del progetto:
+On the Mac, start the separate authorization for Zepp:
 
 ```sh
-npm run installa
+npm run authorize:connect
 ```
 
-Per installarlo e usarlo anche fuori casa, attiva Tailscale sul Mac e sul telefono nella stessa rete privata Tailscale, poi lancia sul Mac:
+The command detects the existing tunnel and authorizes T3 Watch in supervised mode through the one-time code from T3 Code. It checks API access and puts the link on the Mac clipboard. Paste it on the phone in **Zepp → T3 Watch → Link T3 Connect**. Keep the link private. When it expires, repeat the authorization without reinstalling the app. You can revoke it from **Sharing and access** in T3 Code.
+
+After installation, the watch reaches Zepp over Bluetooth. Zepp calls the T3 Code MCP API through its Cloudflare tunnel and can use mobile data. In T3 Connect mode, **Dictate** opens the watch's system voice. The Mac must be on, awake, connected to the Internet and with T3 open. Zepp must stay active on the phone.
+
+## Install with the local bridge
+
+You need an Android phone with the watch connected to Zepp. Turn on Tailscale on the Mac and the phone, on the same private network: the initial transfer of the package, which contains the bridge key, goes through the VPN. To use the bridge at home, also connect the phone and the Mac to the same local network and run in the project folder:
 
 ```sh
-T3_WATCH_TAILSCALE=1 npm run installa
+npm run setup
 ```
 
-Questa build prova l'indirizzo privato Tailscale del Mac e, se presente al momento della build, anche il suo indirizzo di rete locale. Quando sei fuori casa puoi usare i dati mobili, con Tailscale attivo su entrambi i dispositivi. Con la prima build, dopo l'installazione puoi disattivare Tailscale e usare la rete locale.
+To install and use it away from home too, turn on Tailscale on the Mac and the phone, on the same private Tailscale network, then run on the Mac:
 
-In Zepp apri la modalità sviluppatore dell'orologio, **Scansiona → Mini Program**, e inquadra il QR. Se la modalità non c'è, in **Profilo → Impostazioni → Informazioni** tocca sette volte il logo Zepp. Quando l'app è sull'orologio premi Ctrl+C.
+```sh
+T3_WATCH_TAILSCALE=1 npm run setup
+```
 
-Non ci sono codici né abbinamenti: il comando mette indirizzo e chiave del Mac dentro l'app e attiva il ponte, che parte da solo a ogni accesso. Compila anche il trascrittore della dettatura: servono macOS 26 e gli strumenti Swift (`xcode-select --install`). Se mancano, l'app usa la voce di sistema dell'orologio.
+This build tries the Mac's private Tailscale address and, if present at build time, its local network address too. When you are away from home you can use mobile data, with Tailscale on for both devices. With the first build, after installation you can turn Tailscale off and use the local network.
 
-## Uso
+In Zepp open the watch's developer mode, **Scan → Mini Program**, and scan the QR code. If the mode is missing, in **Profile → Settings → About** tap the Zepp logo seven times. When the app is on the watch, press Ctrl+C.
 
-- **Nuova chat**: scegli il progetto (il più recente è in alto), poi **Detta** o **Scrivi**, controlla la bozza e tocca **Invia**. In T3 compare subito una chat nuova.
-- **Provider**: il pulsante sopra **Detta** mostra chi risponderà, per esempio Claude o Codex, e con quale modello. Toccalo per cambiarlo: l'elenco contiene i provider attivi in T3, compresi i profili aggiunti da te. La scelta resta dopo l'invio, anche per le chat successive; finché non ne fai una, vale l'ultimo provider usato in T3. Il modello è l'ultimo che hai usato in T3 con quel provider, altrimenti il suo predefinito. Con un solo provider il pulsante non c'è, e in una chat già aperta il provider non si cambia.
-- **Detta**: il microfono parte subito. Quando l'orologio vibra e mostra **Ti ascolto**, parla: si ferma da solo dopo 2 secondi di silenzio, con un avviso un secondo prima, oppure quando tocchi lo schermo. Al massimo 60 secondi. Se compare **Tocca quando hai finito**, o se vicino a te parlano forte, la pausa può non essere riconosciuta e serve il tocco.
-- Il testo diventa sempre una bozza: **+ Detta** aggiunge altre parole, **Modifica** apre la tastiera, e parte solo con **Invia**. **Annulla** scarta tutto.
-- **Chat**: le ultime 10 chat di T3, dalla più recente, anche quelle nate sul Mac o importate. In fondo **Mostra altre** ne aggiunge 10. Tocca una chat per leggere l'ultima risposta.
-- **Rispondi**: continua la chat aperta. Con **Chat** torni all'elenco nello stesso punto.
+There are no codes or pairing: the command puts the Mac's address and key inside the app and enables the bridge, which starts by itself at every login. It also builds the dictation transcriber: you need macOS 26 and the Swift tools (`xcode-select --install`). If they are missing, the app uses the watch's system voice.
 
-## Limiti
+## Usage
 
-- Il Mac deve essere acceso, sveglio e con T3 aperto. Zepp deve restare attivo sul telefono, vicino all'orologio per il Bluetooth. Fuori casa, Zepp raggiunge il Mac via T3 Connect o, per la build del ponte, via Tailscale.
-- Con T3 Connect valgono i permessi approvati per T3 Watch. Con il ponte, le chat nascono con accesso completo come impostazione predefinita della CLI di T3. Se l'agente chiede una conferma, rispondi da T3.
-- Prompt fino a 3000 caratteri, risposte fino a 3500. Il resto si legge in T3. Nessuna notifica in background.
-- La dettatura automatica usa la lingua del Mac. Per un'altra: `T3_WATCH_LANG=en-US npm run attiva`. La prima volta macOS può scaricare il modello vocale.
-- Tra due dettature passano almeno 2 secondi: più vicine, su un altro modello Amazfit, potevano bloccare il microfono fino al riavvio.
+- **New chat**: pick the project (the most recent is at the top), then **Dictate** or **Type**, check the draft and tap **Send**. A new chat appears in T3 right away.
+- **Provider**: the button above **Dictate** shows who will answer, for example Claude or Codex, and with which model. Tap it to change: the list contains the providers enabled in T3, including profiles you added. The choice stays after sending, for later chats too; until you make one, the last provider used in T3 applies. The model is the last one you used in T3 with that provider, otherwise its default. With a single provider the button is not there, and in an already open chat the provider cannot be changed.
+- **Dictate**: the microphone starts right away. When the watch vibrates and shows **Listening**, speak: it stops by itself after 2 seconds of silence, with a warning one second before, or when you tap the screen. At most 60 seconds. If **Tap when you are done** appears, or if people nearby are talking loudly, the pause may not be recognized and a tap is needed.
+- The text always becomes a draft: **+ Dictate** adds more words, **Edit** opens the keyboard, and nothing is sent until **Send**. **Cancel** discards everything.
+- **Chat**: the last 10 T3 chats, most recent first, including those started on the Mac or imported. At the bottom, **Show more** adds 10. Tap a chat to read the latest reply.
+- **Reply**: continues the open chat. With **Chat** you go back to the list at the same spot.
 
-## Se non va
+## Limits
 
-| Messaggio | Cosa fare |
+- The Mac must be on, awake and with T3 open. Zepp must stay active on the phone, close to the watch for Bluetooth. Away from home, Zepp reaches the Mac through T3 Connect or, for the bridge build, through Tailscale.
+- With T3 Connect, the permissions approved for T3 Watch apply. With the bridge, chats start with full access, the T3 CLI default. If the agent asks for confirmation, answer from T3.
+- Prompts up to 3000 characters, replies up to 3500. The rest is read in T3. No background notifications.
+- Automatic dictation uses the Mac's language. For another one: `T3_WATCH_LANG=en-US npm run enable`. The first time macOS may download the speech model.
+- At least 2 seconds pass between two dictations: closer together, on another Amazfit model, they could block the microphone until restart.
+
+## Troubleshooting
+
+| Message | What to do |
 | --- | --- |
-| Mac non raggiungibile | Controlla che il Mac sia sveglio. Fuori casa, controlla che Tailscale sia connesso su entrambi. Se hai ancora la build locale, reinstalla con `T3_WATCH_TAILSCALE=1 npm run installa`. |
-| T3 Connect non risponde | Controlla che il Mac sia sveglio e che T3 Connect sia attivo in T3 Code. |
-| Autorizzazione T3 scaduta o revocata | Ripeti `npm run autorizza:connect` e incolla in Zepp il nuovo collegamento. |
-| T3 non risponde, Invio non riuscito | Apri T3 sul Mac e tocca **Riprova**. |
-| App da aggiornare | L'app sull'orologio è più vecchia del ponte: ripeti `npm run installa`. |
-| Il microfono non parte | Tocca **Riprova**. Se succede ancora, riavvia l'orologio. Intanto usa **Voce di sistema** o **Scrivi**. |
-| Microfono non disponibile | Chiudi e riapri l'app. Nel registro, `errore=` dice quale passo non è riuscito. |
-| Audio non inviato | L'audio è ancora sull'orologio: controlla Zepp e tocca **Riprova**, senza dettare di nuovo. |
-| Il Mac non è riuscito a trascrivere | Ripeti `npm run attiva` sul Mac e leggi cosa dice della dettatura. |
-| Detta apre la tastiera vocale di sistema | Sul Mac manca il trascrittore: vedi Installazione, poi `npm run attiva`. |
-| Provider non più disponibile | È stato disattivato in T3: torna al menu e scegline un altro. |
-| Manca il pulsante del provider | Serve più di un provider attivo e con l'accesso fatto in T3. |
-| Richiesta rifiutata | Controlla data e ora automatiche, poi reinstalla l'app. |
+| Mac unreachable | Check that the Mac is awake. Away from home, check that Tailscale is connected on both. If you still have the local build, reinstall with `T3_WATCH_TAILSCALE=1 npm run setup`. |
+| T3 Connect is not responding | Check that the Mac is awake and that T3 Connect is enabled in T3 Code. |
+| T3 authorization expired or revoked | Repeat `npm run authorize:connect` and paste the new link in Zepp. |
+| T3 is not responding, Send failed | Open T3 on the Mac and tap **Retry**. |
+| App needs updating | The app on the watch is older than the bridge: repeat `npm run setup`. |
+| The microphone won't start | Tap **Retry**. If it happens again, restart the watch. Meanwhile use **System voice** or **Type**. |
+| Microphone unavailable | Close and reopen the app. In the log, `error=` says which step failed. |
+| Audio not sent | The audio is still on the watch: check Zepp and tap **Retry**, without dictating again. |
+| The Mac could not transcribe | Repeat `npm run enable` on the Mac and read what it says about dictation. |
+| Dictate opens the system voice keyboard | The Mac lacks the transcriber: see Install, then `npm run enable`. |
+| Provider no longer available | It was disabled in T3: go back to the menu and pick another. |
+| The provider button is missing | You need more than one enabled provider, signed in from T3. |
+| Request rejected | Check automatic date and time, then reinstall the app. |
 
-Il registro del ponte è in `~/Library/Logs/t3-watch.log`. `npm run disattiva` lo ferma e toglie l'avvio automatico, `npm run attiva` lo ripristina. Ripeti `npm run attiva` anche dopo aver cambiato versione di Node.
+The bridge log is at `~/Library/Logs/t3-watch.log`. `npm run disable` stops it and removes the automatic start, `npm run enable` restores it. Repeat `npm run enable` also after changing the Node version.
 
-## Come funziona
+## How it works
 
-Con T3 Connect, Zepp manda richieste HTTPS all'API MCP per elencare progetti e chat, leggere le risposte e inviare messaggi. L'autorizzazione OAuth resta nelle impostazioni di Zepp. La build Connect non contiene chiavi e usa la voce di sistema per ottenere il testo prima dell'invio. I nuovi invii usano un identificatore conservato anche quando tocchi **Riprova**, così T3 può riconoscere una richiesta già ricevuta.
+With T3 Connect, Zepp sends HTTPS requests to the MCP API to list projects and chats, read replies and send messages. The OAuth authorization stays in the Zepp settings. The Connect build contains no keys and uses the system voice to get the text before sending. New sends use an identifier that is kept even when you tap **Retry**, so T3 can recognize a request it already received.
 
-### Ponte locale
+### Local bridge
 
-L'orologio manda le richieste a Zepp via Bluetooth. Zepp contatta il ponte sul Mac (porta 47863) sulla rete locale o tramite la VPN Tailscale. Il ponte passa la richiesta alla CLI `t3` e rimanda la risposta lungo lo stesso percorso. Tailscale consente al telefono di raggiungere il Mac via Internet, senza aprire porte pubbliche sul router.
+The watch sends requests to Zepp over Bluetooth. Zepp contacts the bridge on the Mac (port 47863) over the local network or through the Tailscale VPN. The bridge hands the request to the `t3` CLI and sends the reply back along the same path. Tailscale lets the phone reach the Mac over the Internet, without opening public ports on the router.
 
-I messaggi tra telefono e Mac sono cifrati con XSalsa20-Poly1305. Il ponte scarta richieste senza chiave, vecchie o ripetute, anche dopo un riavvio. La chiave sta in `~/.config/t3-watch/key` e nel pacchetto installato, quindi non condividere `watch/dist` o il QR. L'installazione usa Tailscale e un percorso temporaneo casuale: il download HTTP passa all'interno della VPN. Non aprire la porta 47863 su Internet. Se la chiave è stata esposta, ferma il ponte con `npm run disattiva`, cancella il file della chiave e ripeti l'installazione su una rete Tailscale fidata.
+Messages between phone and Mac are encrypted with XSalsa20-Poly1305. The bridge discards requests without the key, old ones or repeated ones, even after a restart. The key is in `~/.config/t3-watch/key` and in the installed package, so do not share `watch/dist` or the QR code. Installation uses Tailscale and a random temporary path: the HTTP download goes inside the VPN. Do not open port 47863 to the Internet. If the key has been exposed, stop the bridge with `npm run disable`, delete the key file and repeat the installation on a trusted Tailscale network.
 
-Il collegamento T3 Connect contiene un token con accesso alle chat: non condividerlo e fai attenzione agli appunti sincronizzati. **Scollega** nelle impostazioni di Zepp elimina la copia dal telefono; per revocare il token anche su T3 usa **Condivisione e accesso** in T3 Code.
+The T3 Connect link contains a token with access to your chats: do not share it and be careful with synced clipboards. **Unlink** in the Zepp settings deletes the copy from the phone; to revoke the token on T3 too, use **Sharing and access** in T3 Code.
 
-La CLI non elenca i progetti né le chat di tutti i progetti: il ponte li legge, in sola lettura, dal database locale di T3 (`~/.t3/userdata/statev2.sqlite`). I provider vengono dai file di stato che T3 scrive in `~/.t3/caches`, e la scelta fatta dall'orologio sta in `~/.config/t3-watch/provider`: cancella quel file per tornare a seguire T3. Un aggiornamento di T3 potrebbe cambiare questi formati; senza i file dei provider l'app funziona come prima, senza il pulsante. Come in T3, l'elenco esclude chat archiviate, subagenti e chat laterali.
+The CLI does not list projects or the chats of all projects: the bridge reads them, read-only, from T3's local database (`~/.t3/userdata/statev2.sqlite`). Providers come from the state files T3 writes in `~/.t3/caches`, and the choice made from the watch is in `~/.config/t3-watch/provider`: delete that file to go back to following T3. A T3 update might change these formats; without the provider files the app works as before, without the button. As in T3, the list excludes archived chats, subagents and side chats.
 
-L'elenco porta solo i titoli: il contenuto si chiede a T3 quando apri una chat. Ogni richiesta dell'orologio dice a quale chat si riferisce, e il ponte la accetta solo se la chat esiste ed è visibile in T3. Così una risposta non può finire in un'altra chat.
+The list carries only titles: the content is requested from T3 when you open a chat. Every request from the watch says which chat it refers to, and the bridge accepts it only if the chat exists and is visible in T3. This way a reply cannot end up in another chat.
 
-Dettatura: l'orologio registra in Opus nel proprio spazio privato e manda il file a pezzi da 3000 byte, già mentre parli. Il Mac risponde ogni volta da quale byte continuare, quindi un pezzo perso o ripetuto non fa danni. La pausa si riconosce sull'orologio, senza decodificare l'audio: dai primi simboli di ogni pacchetto SILK si leggono il bit di voce, il guadagno e la forma dello spettro, che insieme danno il volume. Conta come parlato solo quello vicino al volume di chi detta, e la ripresa si chiude quando negli ultimi 2 secondi non ne resta quasi più. Se il file non cresce durante la registrazione o i pacchetti sono di altro tipo, si finisce col tocco. Il Mac trascrive in locale con le API vocali di Apple (`bridge/stt.swift`, compilato in `~/.config/t3-watch/stt`). L'audio sul Mac resta in memoria e non tocca il disco; sull'orologio viene cancellato dopo la trascrizione.
+Dictation: the watch records in Opus in its own private space and sends the file in 3000-byte pieces, already while you speak. The Mac replies each time with which byte to continue from, so a lost or repeated piece does no harm. The pause is recognized on the watch, without decoding the audio: from the first symbols of each SILK packet the voice bit, the gain and the spectrum shape are read, which together give the volume. Only speech close to the volume of the person dictating counts as speech, and the recording ends when almost none is left in the last 2 seconds. If the file does not grow during recording or the packets are of another type, it ends with a tap. The Mac transcribes locally with Apple's speech APIs (`bridge/stt.swift`, built into `~/.config/t3-watch/stt`). The audio on the Mac stays in memory and never touches the disk; on the watch it is deleted after transcription.
 
-Ogni dettatura lascia nel registro una riga di sole misure, mai il testo:
+Every dictation leaves a line of measurements only in the log, never the text:
 
 ```
-Dettatura fine=silenzio avvio=320ms evento_start=sì file_cresce=sì pacchetti=319 silk=sì toc=72 voce=1960ms calcolo=90ms evento_stop=sì byte=9567 invio=1012ms/3 trascrizione=516ms esito=testo
+Dictation end=silence startup=320ms start_event=yes file_grows=yes packets=319 silk=yes toc=72 speech=1960ms compute=90ms stop_event=yes bytes=9567 upload=1012ms/3 transcription=516ms result=text
 ```
 
-`fine` dice perché si è fermata: `silenzio`, `tocco`, `vuoto` (6 secondi senza voce), `tempo` (60 secondi), `sistema`, `muto` (il microfono non è partito), `negato` (permesso mancante). `avvio` va dal tocco alla registrazione, `calcolo` è il tempo speso dall'orologio a riconoscere la pausa, `invio` è il tempo di trasferimento e il numero di pezzi, senza l'ultimo. In fondo può comparire `errore=`, con il passo del microfono che non è riuscito (`crea`, `formato`, `avvio`) e il messaggio del firmware.
+`end` says why it stopped: `silence`, `touch`, `empty` (6 seconds without voice), `timeout` (60 seconds), `system`, `mute` (the microphone did not start), `denied` (missing permission). `startup` goes from the tap to the recording, `compute` is the time the watch spent recognizing the pause, `upload` is the transfer time and the number of pieces, without the last one. At the end `error=` may appear, with the microphone step that failed (`create`, `format`, `start`) and the firmware message.
 
-Segue una riga `Traccia`, al massimo 1300 caratteri, per tarare la pausa su riprese vere: due caratteri ogni 100 ms, volume e presenza di voce. Non contiene audio né parole. Il primo carattere, nell'alfabeto base64, è il volume a passi di 1,5 dB; il secondo vale 6 × pacchetti con voce + pacchetti con vocali, da 0 a 5 ciascuno.
+A `Trace` line follows, at most 1300 characters, to tune the pause on real recordings: two characters every 100 ms, volume and voice presence. It contains no audio or words. The first character, in the base64 alphabet, is the volume in 1.5 dB steps; the second is 6 × packets with voice + packets with vowels, each from 0 to 5.
 
-Il firmware concede un solo registratore alla volta: finché il primo è vivo, un altro `create(id.RECORDER)` non restituisce nulla, e un ascoltatore che cita il registratore lo tiene vivo. Per questo l'app ne usa uno solo.
+The firmware grants only one recorder at a time: while the first is alive, another `create(id.RECORDER)` returns nothing, and a listener that references the recorder keeps it alive. That is why the app uses just one.
 
-Non usare `@zos/crypto` nell'app dell'orologio: `encryptKey` blocca il firmware di Active 2. Evita anche `TransferFile`, segnalato per riavvii sullo stesso modello.
+Do not use `@zos/crypto` in the watch app: `encryptKey` freezes the Active 2 firmware. Also avoid `TransferFile`, reported to cause restarts on the same model.
 
-`npm test` compila il pacchetto e prova servizio Zepp, ponte e interfaccia.
+`npm test` builds the package and tests the Zepp service, the bridge and the interface.

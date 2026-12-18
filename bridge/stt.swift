@@ -1,6 +1,6 @@
-// Trascrive sul Mac una registrazione dell'orologio, letta da stdin.
-// stt          audio da stdin, una riga JSON {"text": …} su stdout
-// stt prepara  controlla la lingua e scarica il modello di Apple se manca
+// Transcribes on the Mac a recording from the watch, read from stdin.
+// stt          audio from stdin, one JSON line {"text": …} on stdout
+// stt prepare  checks the language and downloads Apple's model if missing
 import AVFoundation
 import Foundation
 import Speech
@@ -10,8 +10,8 @@ struct Failure: LocalizedError {
   init(_ text: String) { errorDescription = text }
 }
 
-// Il file dell'orologio ripete [lunghezza u32 BE][4 byte][pacchetto Opus], 16 kHz mono.
-// L'ultimo pacchetto può essere tronco: si tiene quello che c'è prima.
+// The watch file repeats [u32 BE length][4 bytes][Opus packet], 16 kHz mono.
+// The last packet may be truncated: keep what comes before it.
 func decode(_ data: Data) throws -> AVAudioPCMBuffer {
   let b = [UInt8](data)
   var packets: [ArraySlice<UInt8>] = []
@@ -22,8 +22,8 @@ func decode(_ data: Data) throws -> AVAudioPCMBuffer {
     packets.append(b[(p + 8)..<(p + 8 + n)])
     p += 8 + n
   }
-  guard let first = packets.first, let toc = first.first else { throw Failure("Nessun pacchetto Opus.") }
-  // Durata del pacchetto: RFC 6716, sezione 3.1.
+  guard let first = packets.first, let toc = first.first else { throw Failure("No Opus packet.") }
+  // Packet duration: RFC 6716, section 3.1.
   let config = Int(toc >> 3)
   let ms = config < 12 ? [10.0, 20, 40, 60][config & 3] : config < 16 ? [10.0, 20][config & 1] : [2.5, 5, 10, 20][config & 3]
   let code = Int(toc & 3)
@@ -36,7 +36,7 @@ func decode(_ data: Data) throws -> AVAudioPCMBuffer {
     let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
     let converter = AVAudioConverter(from: from, to: to),
     let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: frames * UInt32(packets.count + 2))
-  else { throw Failure("Decoder Opus non disponibile.") }
+  else { throw Failure("Opus decoder unavailable.") }
   var next = 0
   var problem: NSError?
   converter.convert(to: out, error: &problem) { _, status in
@@ -60,7 +60,7 @@ func convert(_ audio: AVAudioPCMBuffer, to format: AVAudioFormat) throws -> AVAu
   if audio.format == format { return audio }
   let size = AVAudioFrameCount(Double(audio.frameLength) * format.sampleRate / audio.format.sampleRate) + 1024
   guard let converter = AVAudioConverter(from: audio.format, to: format),
-    let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size) else { throw Failure("Formato audio non valido.") }
+    let out = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: size) else { throw Failure("Invalid audio format.") }
   var done = false
   var problem: NSError?
   converter.convert(to: out, error: &problem) { _, status in
@@ -73,13 +73,13 @@ func convert(_ audio: AVAudioPCMBuffer, to format: AVAudioFormat) throws -> AVAu
   return out
 }
 
-// La prima lingua del Mac che Apple sa trascrivere.
+// The first Mac language that Apple can transcribe.
 func language() async throws -> Locale {
   let wanted = ProcessInfo.processInfo.environment["T3_WATCH_LANG"].map { [$0] } ?? Locale.preferredLanguages
   for name in wanted {
     if let found = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: name)) { return found }
   }
-  throw Failure("Lingua non supportata: " + wanted.joined(separator: ", "))
+  throw Failure("Unsupported language: " + wanted.joined(separator: ", "))
 }
 
 func prepare() async throws -> String {
@@ -95,7 +95,7 @@ func prepare() async throws -> String {
 func transcribe(_ audio: AVAudioPCMBuffer) async throws -> String {
   let module = SpeechTranscriber(locale: try await language(), preset: .transcription)
   guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]) else {
-    throw Failure("Modello vocale mancante.")
+    throw Failure("Speech model missing.")
   }
   let analyzer = SpeechAnalyzer(modules: [module])
   let (input, feed) = AsyncStream.makeStream(of: AnalyzerInput.self)
@@ -117,7 +117,7 @@ func transcribe(_ audio: AVAudioPCMBuffer) async throws -> String {
 @main struct Main {
   static func main() async {
     do {
-      if CommandLine.arguments.dropFirst().first == "prepara" { return print(try await prepare()) }
+      if CommandLine.arguments.dropFirst().first == "prepare" { return print(try await prepare()) }
       let text = try await transcribe(decode(FileHandle.standardInput.readDataToEndOfFile()))
       print(String(decoding: try JSONEncoder().encode(["text": text]), as: UTF8.self))
     } catch {

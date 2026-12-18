@@ -4,21 +4,21 @@ import { lineWidth, shape, marks, top, lineHeight, mint } from '../watch/page/re
 
 const measure = s => s.length * 12
 const inside = ({ x, y, w, h }) => Math.hypot(Math.max(233 - x, x + w - 233), Math.max(233 - y, y + h - 233)) <= 233
-const long = Array.from({ length: 120 }, (_, i) => 'parola' + i).join(' ')
+const long = Array.from({ length: 120 }, (_, i) => 'word' + i).join(' ')
 
-test('larghezza delle righe sul cerchio', () => {
+test('line width on the circle', () => {
   assert.equal(lineWidth(233), 392)
   assert.ok(lineWidth(top) > 0 && lineWidth(top) < 392)
   assert.ok(lineWidth(top) < lineWidth(150))
 })
 
-test('frase corta: una pagina, una riga in cima', () => {
+test('short sentence: one page, one line at the top', () => {
   const pages = shape('Fa 56.', measure, 280)
   assert.equal(pages.length, 1)
   assert.deepEqual(pages[0], [{ text: 'Fa 56.', y: top, w: lineWidth(top) }])
 })
 
-test('testo lungo: righe nel cerchio, passo costante, nulla perso', () => {
+test('long text: lines inside the circle, constant step, nothing lost', () => {
   const pages = shape(long, measure, 280)
   assert.ok(pages.length > 2)
   for (const page of pages) {
@@ -34,21 +34,21 @@ test('testo lungo: righe nel cerchio, passo costante, nulla perso', () => {
   assert.ok(!last.length || last.at(-1).y + lineHeight <= 280)
 })
 
-test('se le azioni non entrano, arriva una pagina in più', () => {
-  // Riempie esattamente una pagina intera.
+test('if the actions do not fit, an extra page is added', () => {
+  // Fills exactly one whole page.
   const full = shape(long, measure, 420)[0].map(l => l.text).join(' ')
   const pages = shape(full, measure, 280)
   assert.equal(pages.length, 2)
   assert.deepEqual(pages[1], [])
 })
 
-test('paragrafi e righe vuote; niente riga vuota in cima', () => {
+test('paragraphs and blank lines; no blank line at the top', () => {
   assert.deepEqual(shape('a\n\nb', measure, 280)[0].map(l => l.text), ['a', '', 'b'])
   const many = Array(30).fill('x').join('\n\n')
   for (const page of shape(many, measure, 280)) if (page.length) assert.notEqual(page[0].text, '')
 })
 
-test('una parola più lunga della riga si spezza', () => {
+test('a word longer than the line is split', () => {
   const word = 'h'.repeat(80)
   const lines = shape(word, measure, 280).flat()
   assert.ok(lines.length > 2)
@@ -56,7 +56,7 @@ test('una parola più lunga della riga si spezza', () => {
   lines.forEach(l => assert.ok(measure(l.text) <= lineWidth(l.y)))
 })
 
-test('indicatore: puntini fino a 6 pagine, poi numero', () => {
+test('indicator: dots up to 6 pages, then a number', () => {
   assert.deepEqual(marks(1, 0), [])
   const dots = marks(3, 1)
   assert.equal(dots.length, 3)

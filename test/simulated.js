@@ -9,13 +9,13 @@ import { paginate } from '../watch/page/pages.js'
 setFlagsFromString('--expose-gc')
 const gc = runInNewContext('gc')
 
-// Codifica i primi simboli di un pacchetto SILK da 46 byte (RFC 6716, 4.2.7):
-// voce o no, copia del frame precedente, guadagno da 0 a 63, forma dello spettro 0.
+// Encodes the first symbols of a 46-byte SILK packet (RFC 6716, 4.2.7):
+// voice or not, copy of the previous frame, gain from 0 to 63, spectrum shape 0.
 export function silkPacket({ vowel = true, copy = false, gain = 40 } = {}) {
   let low = 0n
   let range = 2 ** 31
   let bits = 31n
-  // Come nelle tabelle: da quanto resta prima a quanto resta dopo il simbolo, su 256.
+  // As in the tables: from what remains before to what remains after the symbol, out of 256.
   const symbol = (from, to) => {
     const unit = Math.floor(range / 256)
     if (from < 256) low += BigInt(range - unit * from)
@@ -34,7 +34,7 @@ export function silkPacket({ vowel = true, copy = false, gain = 40 } = {}) {
   const table = [256, ...(vowel ? [255, 252, 226, 155, 61, 11, 2, 0] : [224, 112, 44, 15, 3, 2, 1, 0])]
   symbol(table[gain >> 3], table[(gain >> 3) + 1])
   symbol(256 - (gain & 7) * 32, 224 - (gain & 7) * 32)
-  for (let i = 0; i < 3; i++) symbol(203, 71) // guadagno invariato
+  for (let i = 0; i < 3; i++) symbol(203, 71) // unchanged gain
   if (vowel) symbol(256, 255)
   else symbol(256, 225)
   const total = 45n * 8n
@@ -42,17 +42,17 @@ export function silkPacket({ vowel = true, copy = false, gain = 40 } = {}) {
   return [0x48, ...Buffer.from(value.toString(16).padStart(90, '0'), 'hex')]
 }
 
-// Pacchetti come quelli del registratore, 20 ms l'uno. 'fondo' è gente che parla più lontano.
-const kinds = { voce: silkPacket(), silenzio: silkPacket({ vowel: false, gain: 5 }), fondo: silkPacket({ gain: 30 }), celt: [0x98, ...Array(45).fill(7)] }
-export function packets(ms, kind = 'voce') {
+// Packets like the recorder's, 20 ms each. 'background' is people talking farther away.
+const kinds = { voice: silkPacket(), silence: silkPacket({ vowel: false, gain: 5 }), background: silkPacket({ gain: 30 }), celt: [0x98, ...Array(45).fill(7)] }
+export function packets(ms, kind = 'voice') {
   const one = [0, 0, 0, 46, 1, 2, 3, 4, ...kinds[kind]]
   return Array.from({ length: ms / 20 }, () => one)
 }
 
-// mic descrive il microfono: cosa registra, se il file cresce, quali eventi arrivano.
+// mic describes the microphone: what it records, whether the file grows, which events arrive.
 export function simulatedWatch(mic = {}) {
   let page, keyboard
-  // Orologio finto: il tempo passa solo con advance().
+  // Fake clock: time passes only with advance().
   let now = 1e12
   let count = 0
   const timers = new Map()
@@ -93,9 +93,9 @@ export function simulatedWatch(mic = {}) {
     createKeyboard: opts => { keyboard = opts },
     deleteKeyboard: () => { keyboard = null }
   }
-  // Come nel firmware: un solo registratore alla volta. Finché qualcosa tiene vivo
-  // il primo, create() non dà nulla. Gli ascoltatori restano nel firmware per sempre,
-  // quindi un ascoltatore che cita il registratore lo tiene vivo.
+  // As in the firmware: only one recorder at a time. While something keeps the
+  // first alive, create() returns nothing. Listeners stay in the firmware forever,
+  // so a listener that references the recorder keeps it alive.
   const native = []
   let alive
   const recorder = () => {
@@ -113,19 +113,19 @@ export function simulatedWatch(mic = {}) {
     const made = {
       ...(mic.events === false ? {} : events),
       setFormat: (_, { target_file: target }) => {
-        assert.equal(target, 'data://voce.opus')
+        assert.equal(target, 'data://voice.opus')
         if (mic.broken?.length) throw mic.broken.shift()
         format = true
       },
       start() {
-        // stop() dimentica il formato: va ridato a ogni ripresa.
+        // stop() forgets the format: it must be set again for every recording.
         assert.ok(format)
         format = false
         running = true
         log.starts.push(now)
-        if (mic.start === 'mai') return
+        if (mic.start === 'never') return
         if (mic.start !== false) live = mic.takes?.shift() ?? mic.audio ?? []
-        if (mic.start !== 'zitto') timers.set(++count, { at: now + 120, fn: () => on[1]?.forEach(fn => fn(mic.start !== false)) })
+        if (mic.start !== 'silent') timers.set(++count, { at: now + 120, fn: () => on[1]?.forEach(fn => fn(mic.start !== false)) })
       },
       stop() {
         if (!running) return
@@ -168,29 +168,29 @@ export function simulatedWatch(mic = {}) {
   const bridge = dictation(async audio => {
     heard.push(audio)
     if (mic.text instanceof Error) throw mic.text
-    return mic.text ?? 'ciao mondo'
+    return mic.text ?? 'hello world'
   }, { log: (_, line) => lines.push(line) })
-  const projects = ['casa', 'negozio', 'Spese di casa', 'sito', 'Senza progetto'].map((title, i) => ({ id: 'p' + i, title }))
+  const projects = ['home', 'shop', 'Home expenses', 'site', 'No project'].map((title, i) => ({ id: 'p' + i, title }))
   page.request = async request => {
     requests.push(request)
-    if (request.method === 'menu') return { state: 'menu', ticket: 'uno', voice: mic.mac !== false, projects, providers: mic.providers, provider: mic.providers?.[0]?.id }
-    if (request.method === 'ask') return { state: 'running', chat: request.chat || 'nuova', title: 'Esempio', ticket: 'due', voice: mic.mac !== false }
+    if (request.method === 'menu') return { state: 'menu', ticket: 'one', voice: mic.mac !== false, projects, providers: mic.providers, provider: mic.providers?.[0]?.id }
+    if (request.method === 'ask') return { state: 'running', chat: request.chat || 'new', title: 'Example', ticket: 'two', voice: mic.mac !== false }
     if (request.method === 'audio') return bridge.handle(JSON.parse(JSON.stringify(request)))
     if (request.method === 'chats') {
       const from = request.after ? 10 : 0
       return {
-        state: 'chats', next: from ? undefined : ['ora', 'c9'],
-        chats: Array.from({ length: 10 }, (_, i) => ({ id: 'c' + (from + i), title: 'Titolo lungo '.repeat(i) + (from + i), info: 'casa · 3 h fa' }))
+        state: 'chats', next: from ? undefined : ['now', 'c9'],
+        chats: Array.from({ length: 10 }, (_, i) => ({ id: 'c' + (from + i), title: 'Long title '.repeat(i) + (from + i), info: 'home · 3 h ago' }))
       }
     }
-    return { state: 'reply', chat: request.chat, title: 'Esempio', ticket: 'due', voice: mic.mac !== false, text: 'risposta '.repeat(24) }
+    return { state: 'reply', chat: request.chat, title: 'Example', ticket: 'two', voice: mic.mac !== false, text: 'reply '.repeat(24) }
   }
   const list = () => [...widgets].find(item => item.type === 'list' && !item.hidden)
   return {
     page, requests, list, log, heard, lines, texts: () => [...widgets].map(item => item.text),
     keyboard: () => keyboard,
     tick: () => run(due()),
-    // Fa passare il tempo, lasciando arrivare le risposte tra un timer e l'altro.
+    // Lets time pass, letting replies arrive between one timer and the next.
     async advance(ms) {
       const until = now + ms
       for (;;) {
@@ -202,10 +202,10 @@ export function simulatedWatch(mic = {}) {
       now = until
     },
     idle: () => timers.size === 0,
-    // Swipe in alto o in basso; true se la pagina l'ha usato per sfogliare.
+    // Swipe up or down; true if the page used it to turn pages.
     swipe: dir => !!gesture && gesture({ up: 1, down: 2, right: 4 }[dir]),
     following: () => !!gesture,
-    // Sfoglia fino all'ultima pagina della risposta, dove stanno le azioni.
+    // Turns pages up to the last page of the reply, where the actions are.
     toEnd() { for (let i = 0; i < 30 && gesture; i++) gesture(1) },
     dots: () => [...widgets].filter(item => item.type === 'rect'),
     touch: () => [...widgets].find(item => item.type === 'button' && item.w === 466).click_func(),
@@ -213,7 +213,7 @@ export function simulatedWatch(mic = {}) {
       const buttons = [...widgets].filter(item => item.type === 'button')
       let button = buttons.find(item => item.text === text)
       if (!button) {
-        // Una scritta sopra un pulsante: il tocco passa solo se è disattivata.
+        // A label over a button: the tap goes through only if it is disabled.
         const label = [...widgets].find(item => item.type === 'label' && item.text === text && item.enabled === false)
         assert.ok(label, text)
         button = buttons.find(b => label.x >= b.x && label.y >= b.y && label.x + label.w <= b.x + b.w && label.y + label.h <= b.y + b.h)
@@ -221,7 +221,7 @@ export function simulatedWatch(mic = {}) {
       assert.ok(button, text)
       button.click_func()
     },
-    // Tocca una voce dell'elenco, che risponde poco dopo il tocco.
+    // Taps a list entry, which responds shortly after the tap.
     tap(text) {
       const index = list().data_array.findIndex(row => row.title === text)
       assert.ok(index >= 0, text)
@@ -231,7 +231,7 @@ export function simulatedWatch(mic = {}) {
     verifyRound() {
       const boxes = [...widgets].filter(item => item.type !== 'list' && item.w < 450)
       if (list()) {
-        // Come si vede l'elenco fermo in cima, e ogni voce al centro: il firmware ci porta anche l'ultima.
+        // How the list looks resting at the top, and each entry at the center: the firmware brings the last one there too.
         const { x, w, data_array: rows, data_type_config: types, item_config: configs, item_space: space } = list()
         assert.equal(types[0].start, 0)
         assert.equal(types.at(-1).end, rows.length - 1)
@@ -243,7 +243,7 @@ export function simulatedWatch(mic = {}) {
       }
       for (const { x, y, w, h, text } of boxes) {
         const d = Math.hypot(Math.abs(x + w / 2 - 233) + w / 2, Math.abs(y + h / 2 - 233) + h / 2)
-        assert.ok(d <= 233, text + ' oltre il quadrante di ' + (d - 233))
+        assert.ok(d <= 233, text + ' beyond the dial by ' + (d - 233))
       }
     }
   }

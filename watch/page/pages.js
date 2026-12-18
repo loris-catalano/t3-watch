@@ -1,5 +1,5 @@
-// Cerca il pezzo più lungo che entra nel riquadro, anche con URL o codice.
-// Evita un taglio tra le due metà UTF-16 di una emoji.
+// Finds the longest piece that fits the box, even with URLs or code.
+// Avoids cutting between the two UTF-16 halves of an emoji.
 export function paginate(text, fits) {
   const pages = []
   let offset = 0

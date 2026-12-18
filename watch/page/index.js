@@ -22,7 +22,7 @@ Page(BasePage({
     this.epoch = 0
     this.closed = false
     this.providers = []
-    this.picked = null // provider toccato da quando l'app è aperta
+    this.picked = null // provider tapped since the app was opened
     forget()
     this.startScreen()
   },
@@ -40,33 +40,33 @@ Page(BasePage({
     this.list = null
     this.chats = null
     this.label('T3  /  WATCH', 60, 252, 38, 22, mint)
-    this.button('Nuova chat', 134, 330, () => this.load({ method: 'menu' }), true, 0, 92)
+    this.button('New chat', 134, 330, () => this.load({ method: 'menu' }), true, 0, 92)
     this.button('Chat', 250, 300, () => this.load({ method: 'chats' }), false, 0, 72)
     this.keepAwake()
   },
 
-  // Torna all'elenco, se si è partiti da lì, altrimenti al menu.
+  // Back to the list if we came from there, otherwise to the menu.
   back(y, w, offset = 0) {
     this.button(this.chats ? 'Chat' : 'Menu', y, w, () => this.chats ? this.chatList() : this.startScreen(), false, offset)
   },
 
-  // Un titolo su due righe al massimo. L'elenco non va a capo da solo, quindi
-  // ogni riga è un testo a sé, misurato con il carattere del quadrante.
+  // A title on two lines at most. The list does not wrap by itself, so each
+  // line is its own text, measured with the watch face font.
   twoLines(text) {
     const [title, more = '', rest] = paginate(text, chunk =>
       ui.getTextLayout(chunk + '…', { text_width: 0, text_size: 24, wrapped: 0 }).width <= 336)
     return { title: title.trim(), more: more.trim() + (rest ? '…' : '') }
   },
 
-  // Elenco scorrevole. Il titolo in cima e il firmware in fondo lasciano spazio,
-  // così ogni voce può allontanarsi dal bordo tondo.
+  // Scrollable list. The title at the top and the firmware at the bottom leave
+  // room, so each entry can move away from the round edge.
   chatList() {
     const { rows, next } = this.chats
     const menu = { type: 2, title: 'Menu', open: () => this.startScreen() }
     this.rows = [
-      { type: 1, title: rows.length ? 'Chat' : 'Nessuna chat' }, menu,
+      { type: 1, title: rows.length ? 'Chat' : 'No chats' }, menu,
       ...rows.map(chat => ({ type: chat.more ? 4 : 3, title: chat.title, more: chat.more, info: chat.info, open: () => this.load({ method: 'show', chat: chat.id }) })),
-      ...(next ? [{ type: 2, title: 'Mostra altre', open: index => this.more(index) }, menu] : rows.length ? [menu] : [])
+      ...(next ? [{ type: 2, title: 'Show more', open: index => this.more(index) }, menu] : rows.length ? [menu] : [])
     ]
     const data = this.rows.map(({ title, more = '', info = '' }) => ({ title, more, info }))
     const types = []
@@ -80,8 +80,8 @@ Page(BasePage({
       data_type_config: types, data_type_config_count: types.length
     }
     this.keepAwake()
-    // Aperta una chat, l'elenco resta nascosto e non cancellato: così al ritorno,
-    // o mentre si allunga, non si sposta. Il firmware ignora view_index.
+    // When a chat is opened, the list stays hidden, not deleted: this way on return,
+    // or while it grows, it does not move. The firmware ignores view_index.
     if (this.widgets.length) this.reset()
     if (this.list) {
       this.list.setProperty(ui.prop.UPDATE_DATA, { ...content, on_page: 1 })
@@ -108,7 +108,7 @@ Page(BasePage({
       item_click_func: (_, index) => {
         const row = this.rows[index]
         if (!row || !row.open) return
-        // Dopo il tocco, perché tornare al menu cancella l'elenco.
+        // After the tap, because going back to the menu deletes the list.
         clearTimeout(this.timer)
         this.timer = setTimeout(() => row.open(index), 20)
       }
@@ -116,11 +116,11 @@ Page(BasePage({
   },
 
   more(index) {
-    this.list.setProperty(ui.prop.UPDATE_ITEM, { index, item_data: { title: 'Un attimo…', more: '', info: '' } })
+    this.list.setProperty(ui.prop.UPDATE_ITEM, { index, item_data: { title: 'One moment…', more: '', info: '' } })
     this.load({ method: 'chats', after: this.chats.next }, true)
   },
 
-  // Tre voci alla volta. selected è la voce evidenziata.
+  // Three entries at a time. selected is the highlighted entry.
   choose(title, list, selected, pick, leave, index = 0) {
     this.reset()
     this.label(title, 34, 220, 40, 24, mint)
@@ -134,19 +134,19 @@ Page(BasePage({
   },
 
   projects(list) {
-    this.choose('Progetto', list, list[0], project => {
+    this.choose('Project', list, list[0], project => {
       this.target = { project: project.id, title: project.title }
       this.compose()
     }, { text: 'Menu', open: () => this.startScreen() })
   },
 
-  // Si apre sulla pagina del provider in uso.
+  // Opens on the page of the provider in use.
   pickProvider() {
     const at = this.providers.findIndex(p => p.id === this.provider)
     this.choose('Provider', this.providers, this.providers[at], provider => {
       this.provider = this.picked = provider.id
       this.compose()
-    }, { text: 'Chiudi', open: () => this.compose() }, Math.max(0, at - at % 3))
+    }, { text: 'Close', open: () => this.compose() }, Math.max(0, at - at % 3))
   },
 
   onDestroy() {
@@ -165,7 +165,7 @@ Page(BasePage({
     this.widgets.forEach(item => ui.deleteWidget(item))
     this.widgets = []
     if (this.list) this.list.setProperty(ui.prop.VISIBLE, false)
-    this.pending = false // in attesa di una trascrizione
+    this.pending = false // waiting for a transcription
   },
 
   label(text, y, w, h, size, color = white, wrap = false, offset = 0) {
@@ -186,7 +186,7 @@ Page(BasePage({
     }))
   },
 
-  // Un pulsante con nome e, se c'è, un dettaglio sotto. Le scritte lasciano passare il tocco.
+  // A button with a name and, if present, a detail below. The labels let taps through.
   row({ title, info }, y, w, h, fn, primary = false) {
     if (!info) return this.button(title.length > 22 ? title.slice(0, 21) + '…' : title, y, w, fn, primary, 0, h)
     this.button('', y, w, fn, primary, 0, h)
@@ -194,25 +194,25 @@ Page(BasePage({
     this.label(info, y + 37, w - 44, 23, 18, primary ? dark : dim).setEnable(false)
   },
 
-  // target è il progetto della nuova chat oppure la chat aperta. Il provider si
-  // sceglie solo per una chat nuova, e solo se ce n'è più di uno.
+  // target is the new chat's project or the open chat. The provider is chosen
+  // only for a new chat, and only if there is more than one.
   compose() {
     this.reset()
     const provider = this.target.project && this.providers.length > 1 && this.providers.find(p => p.id === this.provider)
     if (provider) {
       this.label(this.target.title, 32, 220, 36, 23, mint)
-      this.row({ title: provider.title, info: provider.info + ' · cambia' }, 74, 304, 66, () => this.pickProvider())
+      this.row({ title: provider.title, info: provider.info + ' · change' }, 74, 304, 66, () => this.pickProvider())
     } else {
-      this.label(this.target.project ? 'Nuova chat' : 'Rispondi', 40, 240, 32, 22, mint)
+      this.label(this.target.project ? 'New chat' : 'Reply', 40, 240, 32, 22, mint)
       this.label(this.target.title, 78, 312, 60, 23, white, true)
     }
-    this.button('Detta', 153, 318, () => this.dictate(), true, 0, 80)
-    this.button('Scrivi', 247, 318, () => this.keyboard(false), false, 0, 72)
+    this.button('Dictate', 153, 318, () => this.dictate(), true, 0, 80)
+    this.button('Type', 247, 318, () => this.keyboard(false), false, 0, 72)
     this.back(334, 228)
     this.keepAwake()
   },
 
-  // before è la bozza a cui aggiungere altre parole.
+  // before is the draft to add more words to.
   dictate(before = '') {
     if (this.voice) this.whenMicFree(before, () => this.listen(before))
     else this.keyboard(true, before)
@@ -222,8 +222,8 @@ Page(BasePage({
     const wait = micWait()
     if (!wait) return fn()
     this.reset()
-    this.label('Preparo il microfono…', 153, 344, 110, 29, white, true)
-    this.button('Annulla', 310, 208, () => this.leave(before))
+    this.label('Preparing the microphone…', 153, 344, 110, 29, white, true)
+    this.button('Cancel', 310, 208, () => this.leave(before))
     this.timer = setTimeout(() => this.whenMicFree(before, fn), wait)
   },
 
@@ -231,7 +231,7 @@ Page(BasePage({
     try { new Vibrator().start({ mode: VIBRATOR_SCENE_SHORT_STRONG }) } catch {}
   },
 
-  // Senza parole nuove si torna alla bozza, se c'era.
+  // Without new words, go back to the draft, if there was one.
   leave(before) {
     if (before) this.read(before, true)
     else this.compose()
@@ -241,7 +241,7 @@ Page(BasePage({
     this.reset()
     const front = item => { item.setEnable(false); return item }
     let recorder
-    // Tutto lo schermo ferma la ripresa; le scritte lasciano passare il tocco.
+    // The whole screen stops the recording; the labels let taps through.
     this.widgets.push(ui.createWidget(ui.widget.BUTTON, {
       x: 0, y: 0, w: this.center * 2, h: this.center * 2, radius: this.center, text: '',
       normal_color: 0, press_color: dark, click_func: () => recorder && recorder.finish()
@@ -249,10 +249,10 @@ Page(BasePage({
     const full = { x: 6, y: 6, w: this.center * 2 - 12, h: this.center * 2 - 12, start_angle: -90, line_width: 10, color: mint }
     const ring = front(ui.createWidget(ui.widget.ARC, { ...full, end_angle: -90 }))
     this.widgets.push(ring)
-    const title = front(this.label('Apro il microfono…', 128, 360, 56, 34))
+    const title = front(this.label('Opening the microphone…', 128, 360, 56, 34))
     const time = front(this.label('', 192, 200, 40, 28, mint))
     const hint = front(this.label('', 240, 340, 70, 22, dim, true))
-    this.button('Annulla', 346, 180, () => {
+    this.button('Cancel', 346, 180, () => {
       this.sender.close()
       if (recorder) recorder.cancel()
       this.leave(before)
@@ -268,16 +268,16 @@ Page(BasePage({
     recorder = record({
       onStart: () => {
         this.buzz()
-        set(title, 'text', 'Ti ascolto')
-        set(hint, 'text', 'Tocca quando hai finito')
+        set(title, 'text', 'Listening')
+        set(hint, 'text', 'Tap when you are done')
         set(ring, 'end_angle', 270)
       },
       onTick: ({ ms, live, pause }) => {
         const seconds = Math.floor(ms / 1000)
         const closing = pause >= 1000
-        set(time, 'text', seconds < 50 ? '0:' + String(seconds).padStart(2, '0') : 'Ancora ' + (60 - seconds) + ' s')
-        set(title, 'text', closing ? 'Sto per finire…' : 'Ti ascolto')
-        set(hint, 'text', closing ? 'Parla per continuare' : live ? 'Mi fermo quando smetti di parlare, o al tocco' : 'Tocca quando hai finito')
+        set(time, 'text', seconds < 50 ? '0:' + String(seconds).padStart(2, '0') : (60 - seconds) + ' s left')
+        set(title, 'text', closing ? 'Almost done…' : 'Listening')
+        set(hint, 'text', closing ? 'Keep talking to continue' : live ? 'I stop when you stop talking, or on tap' : 'Tap when you are done')
         set(ring, 'end_angle', closing ? Math.max(-80, 270 - (pause - 1000) * 0.36) : 270)
         this.sender.next()
       },
@@ -286,21 +286,21 @@ Page(BasePage({
         this.transcribing(before)
       },
       onEnd: (stats, bytes) => {
-        // Senza eventi né stato l'audio può comparire solo ora, senza onStop.
+        // Without events or status the audio may only appear now, without onStop.
         if (bytes && !this.pending) this.transcribing(before)
-        // Anche una ripresa vuota manda le misure, per capire cosa è successo.
+        // Even an empty recording sends its measurements, to understand what happened.
         this.sender.end(stats, bytes)
         if (bytes) return
         this.sorry({
-          muto: 'Il microfono non parte. Se succede ancora, riavvia l’orologio.',
-          negato: 'Microfono non disponibile. Chiudi e riapri l’app, o usa la voce di sistema.'
-        }[stats.end] || 'Il microfono non ha registrato nulla.', before)
+          mute: 'The microphone won’t start. If it happens again, restart the watch.',
+          denied: 'Microphone unavailable. Close and reopen the app, or use the system voice.'
+        }[stats.end] || 'The microphone recorded nothing.', before)
       }
     })
     this.recorder = recorder
   },
 
-  // Il testo arriva qui: diventa una bozza, mai un invio.
+  // The text arrives here: it becomes a draft, never a send.
   upload(before) {
     const mine = () => !this.closed && this.sender === current && this.pending
     const current = sender({
@@ -312,12 +312,12 @@ Page(BasePage({
         if (!mine()) return
         forget()
         if (text) this.draft(text, before)
-        else this.sorry(error || 'Non ho sentito parole. Riprova più vicino all’orologio.', before)
+        else this.sorry(error || 'I didn’t hear any words. Try again closer to the watch.', before)
       },
       onFail: error => {
         if (!mine()) return
-        // L'audio è ancora qui: si riprova a mandarlo, non a dettarlo.
-        this.sorry(error || 'Audio non inviato. Apri Zepp sul telefono e riprova.', before, () => {
+        // The audio is still here: retry sending it, not dictating it.
+        this.sorry(error || 'Audio not sent. Open Zepp on your phone and try again.', before, () => {
           this.transcribing(before)
           current.next()
         })
@@ -329,8 +329,8 @@ Page(BasePage({
   transcribing(before) {
     this.reset()
     this.pending = true
-    this.label('Trascrivo…', 153, 344, 110, 29, white, true)
-    this.button('Annulla', 310, 208, () => {
+    this.label('Transcribing…', 153, 344, 110, 29, white, true)
+    this.button('Cancel', 310, 208, () => {
       this.sender.close()
       this.recorder.cancel()
       this.leave(before)
@@ -340,30 +340,30 @@ Page(BasePage({
 
   sorry(text, before, again = () => this.dictate(before)) {
     this.reset()
-    this.label('Dettatura', 34, 220, 34, 22, mint)
+    this.label('Dictation', 34, 220, 34, 22, mint)
     this.label(text, 74, 320, 102, 23, white, true)
-    this.button('Riprova', 184, 320, again, true, 0, 68)
-    this.button('Voce di sistema', 262, 320, () => { forget(); this.keyboard(true, before) }, false, 0, 68)
-    this.button('Indietro', 342, 200, () => { forget(); this.leave(before) }, false, 0, 58)
+    this.button('Retry', 184, 320, again, true, 0, 68)
+    this.button('System voice', 262, 320, () => { forget(); this.keyboard(true, before) }, false, 0, 68)
+    this.button('Back', 342, 200, () => { forget(); this.leave(before) }, false, 0, 58)
     this.keepAwake()
   },
 
-  // valid è l'ultima bozza entro il limite, a cui si può sempre tornare.
+  // valid is the last draft within the limit, which can always be returned to.
   draft(text, before = '', valid = before) {
     const value = (before ? before + ' ' + text : text).trim()
     if (value.length > 3000) {
-      return this.message('Troppo lungo', 'Massimo 3000 caratteri. Accorcia il testo o torna indietro.', 'Modifica',
+      return this.message('Too long', 'Maximum 3000 characters. Shorten the text or go back.', 'Edit',
         () => this.keyboard(false, value, valid), () => this.leave(valid))
     }
     this.read(value, true)
   },
 
-  // Con la voce, text è la bozza a cui aggiungere; con la tastiera si modifica.
+  // With voice, text is the draft to add to; with the keyboard it is edited.
   keyboard(voice, text = '', valid = text) {
     if (voice && micWait()) return this.whenMicFree(text, () => this.keyboard(true, text))
     const unavailable = () => {
-      if (voice) this.sorry('Non ho sentito nulla. Riprova o usa Scrivi.', text)
-      else this.message('Input', 'Nessun testo inserito.', 'Indietro', () => this.compose())
+      if (voice) this.sorry('I didn’t hear anything. Try again or use Type.', text)
+      else this.message('Input', 'No text entered.', 'Back', () => this.compose())
     }
     try {
       const type = voice ? ui.inputType.VOICE : ui.inputType.CHAR
@@ -387,8 +387,8 @@ Page(BasePage({
     } catch { unavailable() }
   },
 
-  // Pagine a scatto: righe larghe quanto il cerchio, swipe su/giù per sfogliare,
-  // azioni solo sull'ultima pagina.
+  // Snap pages: lines as wide as the circle, swipe up/down to turn pages,
+  // actions only on the last page.
   read(text, draft) {
     this.reset()
     const pages = shape(text, piece => ui.getTextLayout(piece, { text_width: 0, text_size: textSize, wrapped: 0 }).width, draft ? 252 : 232)
@@ -403,16 +403,16 @@ Page(BasePage({
       }
       if (index < pages.length - 1) return
       if (draft) {
-        this.button('Invia', 262, 250, () => this.load({
+        this.button('Send', 262, 250, () => this.load({
           method: 'ask', ticket: this.ticket, text, project: this.target.project, chat: this.target.chat,
           provider: this.target.project && this.provider
         }), true, 0, 62)
-        this.button('Modifica', 332, 150, () => this.keyboard(false, text), false, -78, 52)
-        this.button('+ Detta', 332, 150, () => this.dictate(text), false, 78, 52)
-        this.button('Annulla', 392, 130, () => this.compose(), false, 0, 40)
+        this.button('Edit', 332, 150, () => this.keyboard(false, text), false, -78, 52)
+        this.button('+ Dictate', 332, 150, () => this.dictate(text), false, 78, 52)
+        this.button('Cancel', 392, 130, () => this.compose(), false, 0, 40)
       } else {
         this.label(this.target.title, 240, 300, 34, 22, mint)
-        this.button('Rispondi', 290, 250, () => this.compose(), true, 0, 70)
+        this.button('Reply', 290, 250, () => this.compose(), true, 0, 70)
         this.back(372, 150)
       }
     }
@@ -436,12 +436,12 @@ Page(BasePage({
     this.label(title, 44, 250, 36, 24, mint)
     this.label(text, 92, 334, 146, 23, white, true)
     this.button(button, 247, 286, action, true)
-    if (leave) this.button('Indietro', 327, 222, leave)
+    if (leave) this.button('Back', 327, 222, leave)
     else this.back(327, 222)
   },
 
   load(request, quiet = false) {
-    // Con quiet lo schermo resta fermo durante l'attesa, senza sfarfallii.
+    // With quiet the screen stays still while waiting, without flicker.
     if (quiet) {
       this.epoch++
       clearTimeout(this.timer)
@@ -449,21 +449,21 @@ Page(BasePage({
     const epoch = this.epoch
     const active = () => !this.closed && this.epoch === epoch
     const fail = reason => {
-      if (active()) this.message('T3 Watch', reason, 'Riprova', () => this.load(request))
+      if (active()) this.message('T3 Watch', reason, 'Retry', () => this.load(request))
     }
     if (!quiet) {
-      this.label(request.method === 'ask' ? 'Invio…' : 'Un attimo…', 153, 344, 110, 29, white, true)
+      this.label(request.method === 'ask' ? 'Sending…' : 'One moment…', 153, 344, 110, 29, white, true)
       this.back(310, 208)
       this.keepAwake()
     }
-    const noReply = 'Nessuna risposta. Apri Zepp sul telefono e riprova.'
+    const noReply = 'No response. Open Zepp on your phone and try again.'
     let job
     try {
-      if (connectStatus() === false) return fail('Bluetooth scollegato. Apri Zepp sul telefono.')
+      if (connectStatus() === false) return fail('Bluetooth disconnected. Open Zepp on your phone.')
       this.timer = setTimeout(() => fail(noReply), 15000)
       job = this.request(request, { timeout: 14000 })
     } catch {
-      return fail('Zepp non avviato. Riapri T3 Watch.')
+      return fail('Zepp not started. Reopen T3 Watch.')
     }
     job.then(result => {
       if (!active()) return
@@ -483,21 +483,21 @@ Page(BasePage({
         this.provider = this.providers.some(p => p.id === this.picked) ? this.picked : result.provider
         return this.projects(result.projects)
       }
-      // Da qui in poi si aggiorna e si continua solo la chat mostrata.
+      // From here on, only the chat shown is refreshed and continued.
       this.target = { chat: result.chat, title: result.title }
       const refresh = { method: 'show', chat: result.chat }
       if (result.state === 'running') {
         if (!quiet) {
           this.reset()
           this.label(result.title, 80, 300, 38, 22, mint)
-          this.label('T3 sta lavorando…', 154, 360, 60, 29)
-          this.label('Puoi chiudere e ritrovarla in Chat', 218, 350, 70, 20, dim, true)
+          this.label('T3 is working…', 154, 360, 60, 29)
+          this.label('You can close this and find it in Chat', 218, 350, 70, 20, dim, true)
           this.back(310, 208)
         }
         this.keepAwake()
         this.timer = setTimeout(() => this.load(refresh, true), 3500)
       } else if (result.state === 'reply') this.read(result.text, false)
-      else this.message('Conferma', result.text, 'Aggiorna', () => this.load(refresh))
+      else this.message('Confirm', result.text, 'Refresh', () => this.load(refresh))
     }).catch(() => fail(noReply))
   }
 }))

@@ -1,7 +1,7 @@
 import { xsalsa20poly1305 } from '@noble/ciphers/salsa.js'
 import { bytesToHex, hexToBytes } from '@noble/ciphers/utils.js'
 
-// Zepp non garantisce TextEncoder o Buffer. Usiamo JSON in UTF-16LE.
+// Zepp does not guarantee TextEncoder or Buffer. We use JSON in UTF-16LE.
 function encode(value) {
   const text = JSON.stringify(value)
   const data = new Uint8Array(text.length * 2)
@@ -18,10 +18,10 @@ function decode(bytes) {
   return JSON.parse(text)
 }
 
-// Il primo byte separa richieste e risposte. La chiave cambia a ogni avvio.
-// Un solo telefono per chiave, con contatore monotono persistito prima dell'invio.
+// The first byte separates requests from replies. The key changes at every start.
+// One phone per key, with a monotonic counter persisted before sending.
 function cipher(key, nonce, reply) {
-  if (!/^[0-9a-f]{46}$/.test(nonce)) throw new Error('Nonce non valido')
+  if (!/^[0-9a-f]{46}$/.test(nonce)) throw new Error('Invalid nonce')
   return xsalsa20poly1305(hexToBytes(key), hexToBytes((reply ? '01' : '00') + nonce))
 }
 

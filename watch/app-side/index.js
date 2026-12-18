@@ -13,7 +13,7 @@ AppSideService(BaseSideService({
       ? connectExchange(connect, req) : exchange(req, { urls, key }, settingsLib, send)
     request.then(
       result => res(null, result),
-      () => res(null, { error: 'Errore nel servizio Zepp. Riprova.' })
+      () => res(null, { error: 'Zepp service error. Try again.' })
     )
   }
 }))

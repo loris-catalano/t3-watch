@@ -1,5 +1,5 @@
-// Lettura a pagine a scatto: righe larghe quanto il cerchio, swipe su/giù per sfogliare.
-// Copia identica in Watch Jerry e T3 Watch, salvo il colore menta.
+// Snap-page reading: lines as wide as the circle, swipe up/down to turn pages.
+// Identical copy in Watch Jerry and T3 Watch, except for the mint color.
 
 export const top = 56
 export const bottom = 420
@@ -8,16 +8,16 @@ export const textSize = 25
 export const mint = 0x76efc4
 export const idle = 0x3d4a4a
 
-// Larghezza utile di una riga che parte da y: la corda del cerchio sul suo bordo
-// più lontano dal centro, meno 20 px per lato.
+// Usable width of a line starting at y: the circle's chord at its edge
+// farthest from the center, minus 20 px per side.
 export function lineWidth(y) {
   const d = Math.max(Math.abs(y - 233), Math.abs(y + lineHeight - 233))
   if (d >= 233) return 0
   return Math.max(0, Math.min(392, Math.floor(2 * Math.sqrt(233 * 233 - d * d) - 40)))
 }
 
-// Pagine di righe { text, y, w }. L'ultima pagina finisce entro actionsTop, così
-// le azioni hanno posto; altrimenti si aggiunge una pagina vuota per loro.
+// Pages of lines { text, y, w }. The last page ends within actionsTop so the
+// actions have room; otherwise an empty page is added for them.
 export function shape(text, measure, actionsTop) {
   const pages = [[]]
   let y = top
@@ -32,7 +32,7 @@ export function shape(text, measure, actionsTop) {
   }
   for (const paragraph of String(text).split('\n')) {
     const words = paragraph.split(' ').filter(Boolean)
-    // Una riga vuota separa i paragrafi, ma non apre mai una pagina.
+    // A blank line separates paragraphs, but never opens a page.
     if (!words.length) {
       if (pages[pages.length - 1].length && slot() !== top) put('')
       continue
@@ -50,7 +50,7 @@ export function shape(text, measure, actionsTop) {
           line = ''
           continue
         }
-        // Parola più lunga della riga (un URL): si spezza, almeno un carattere per volta.
+        // Word longer than the line (a URL): split it, at least one character at a time.
         let fit = 1
         while (fit < word.length && measure(word.slice(0, fit + 1)) <= lineWidth(slot())) fit++
         put(word.slice(0, fit))
@@ -65,7 +65,7 @@ export function shape(text, measure, actionsTop) {
   return pages
 }
 
-// Dove si è: puntini sul bordo destro fino a 6 pagine, poi «i/N» in basso.
+// Where you are: dots on the right edge up to 6 pages, then “i/N” at the bottom.
 export function marks(count, index) {
   if (count <= 1) return []
   if (count > 6) return [{ text: (index + 1) + '/' + count, x: 193, y: 424, w: 80, h: 26 }]
@@ -75,8 +75,8 @@ export function marks(count, index) {
   }))
 }
 
-// api è @zos/interaction. Swipe in alto: avanti; in basso: indietro. Gli altri
-// gesti, come lo swipe a destra per tornare indietro, restano al sistema.
+// api is @zos/interaction. Swipe up: forward; down: back. Other gestures,
+// like swiping right to go back, are left to the system.
 export function follow(api, turn) {
   api.onGesture({
     callback(event) {

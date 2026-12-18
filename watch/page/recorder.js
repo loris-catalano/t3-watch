@@ -2,19 +2,19 @@ import { create, id, codec } from '@zos/media'
 import { openSync, readSync, closeSync, statSync, rmSync, O_RDONLY } from '@zos/fs'
 import { listener } from './ear.js'
 
-const file = 'voce.opus'
+const file = 'voice.opus'
 const poll = 250
 const chunk = 3000
-// Riprese troppo vicine o troppo brevi possono bloccare il microfono fino al
-// riavvio dell'orologio (visto su Amazfit Balance).
+// Recordings too close together or too short can block the microphone until
+// the watch restarts (seen on Amazfit Balance).
 const gap = 2000
 const shortest = 1000
 let freeAt = 0
 let open = false
-// Il firmware concede un solo registratore alla volta: finché il primo è vivo,
-// un'altra create() non restituisce nulla, e un ascoltatore che cita il
-// registratore lo tiene vivo per sempre. Quindi se ne usa uno solo, con
-// ascoltatori aggiunti una volta che passano gli eventi alla ripresa in corso.
+// The firmware grants only one recorder at a time: while the first is alive,
+// another create() returns nothing, and a listener that references the
+// recorder keeps it alive forever. So only one is used, with listeners added
+// once that pass the events to the recording in progress.
 let mic
 let events = false
 let current
@@ -30,7 +30,7 @@ function size() {
   try { return statSync({ path: file }).size || 0 } catch { return 0 }
 }
 
-// Riapre il file ogni volta: un file già aperto non mostra i byte nuovi.
+// Reopens the file every time: an already open file does not show new bytes.
 function slice(from, max) {
   const length = Math.min(size() - from, max)
   if (length <= 0) return new Uint8Array(0)
@@ -44,7 +44,7 @@ function slice(from, max) {
 
 function connect() {
   const made = create(id.RECORDER)
-  if (!made) throw 'occupato'
+  if (!made) throw 'busy'
   if (made.error) throw made.error
   mic = made
   try {
@@ -54,22 +54,22 @@ function connect() {
   } catch {}
 }
 
-// Senza più riferimenti il firmware lo libera, e se ne può creare un altro.
+// Without references the firmware frees it, and another can be created.
 function drop() {
   try { mic.stop() } catch {}
   mic = undefined
   events = false
 }
 
-// Una ripresa. onStart quando il microfono registra davvero, onTick ogni 250 ms,
-// onStop appena si ferma, onEnd una volta sola, a file chiuso.
-// Si ferma da sola solo se il file cresce e i pacchetti dicono se c'è voce.
+// One recording. onStart when the microphone really records, onTick every 250 ms,
+// onStop as soon as it stops, onEnd exactly once, with the file closed.
+// It stops by itself only if the file grows and the packets say whether there is voice.
 export function record({ onStart, onTick, onStop, onEnd }) {
   forget()
   const ear = listener()
   const opened = Date.now()
   const stats = { end: null, start: null, started: false, grew: false, stopped: false, ear: 0 }
-  let phase = 'apertura' // poi registra, ferma, chiusa
+  let phase = 'opening' // then recording, stopping, closed
   let read = 0
   let timer, startedAt, haltedAt
 
@@ -85,8 +85,8 @@ export function record({ onStart, onTick, onStop, onEnd }) {
   }
 
   function begin() {
-    if (phase !== 'apertura') return
-    phase = 'registra'
+    if (phase !== 'opening') return
+    phase = 'recording'
     startedAt = Date.now()
     stats.start = startedAt - opened
     onStart()
@@ -100,33 +100,33 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     drain()
     const now = Date.now()
     if (read) stats.grew = true
-    if (phase === 'apertura') {
-      // Alcuni firmware non hanno eventi né stato: lì basta che start() sia riuscito.
+    if (phase === 'opening') {
+      // Some firmwares have neither events nor status: there it is enough that start() succeeded.
       if (read || active() || !events) begin()
-      else if (now - opened >= 3000) return end('muto')
+      else if (now - opened >= 3000) return end('mute')
     }
-    if (phase === 'registra') {
+    if (phase === 'recording') {
       const live = read > 0 && ear.silk
       const spoke = ear.speechMs >= 200
-      // I 200 ms in più sono la coda dell'ultima parola.
+      // The extra 200 ms are the tail of the last word.
       const pause = live && spoke ? Math.max(0, ear.silenceMs - 200) : 0
-      if (pause >= 2000) return end('silenzio')
-      if (live && !spoke && ear.ms >= 6000) return end('vuoto')
-      if (now - startedAt >= 60000) return end('tempo')
+      if (pause >= 2000) return end('silence')
+      if (live && !spoke && ear.ms >= 6000) return end('empty')
+      if (now - startedAt >= 60000) return end('timeout')
       onTick({ ms: now - startedAt, live, pause })
     }
     timer = setTimeout(tick, poll)
   }
 
   function end(reason) {
-    if (phase === 'ferma' || phase === 'chiusa') return
-    phase = 'ferma'
+    if (phase === 'stopping' || phase === 'closed') return
+    phase = 'stopping'
     stats.end = reason
     clearTimeout(timer)
     const early = shortest - (Date.now() - opened)
     if (early > 0) timer = setTimeout(halt, early)
     else halt()
-    if (reason !== 'muto' && reason !== 'annullata') onStop()
+    if (reason !== 'mute' && reason !== 'cancelled') onStop()
   }
 
   function halt() {
@@ -138,9 +138,9 @@ export function record({ onStart, onTick, onStop, onEnd }) {
     timer = setTimeout(settle, poll)
   }
 
-  // Il file è completo quando non cresce più. L'evento STOP può non arrivare.
+  // The file is complete when it stops growing. The STOP event may not arrive.
   function settle() {
-    const longest = stats.end === 'muto' ? 700 : 3000
+    const longest = stats.end === 'mute' ? 700 : 3000
     const before = read
     drain()
     const waited = Date.now() - haltedAt
@@ -158,37 +158,37 @@ export function record({ onStart, onTick, onStop, onEnd }) {
   }
 
   function close() {
-    phase = 'chiusa'
+    phase = 'closed'
     open = false
     current = undefined
-    // Se non è partito, la prossima volta se ne prova uno nuovo.
-    if (stats.end === 'muto') drop()
+    // If it did not start, a new one is tried next time.
+    if (stats.end === 'mute') drop()
     clearTimeout(timer)
     micUsed()
   }
 
   current = {
     onStart(ok) {
-      if (ok === false) return end('muto')
+      if (ok === false) return end('mute')
       stats.started = true
       begin()
     },
-    // Prima dell'avvio può essere solo la coda della ripresa precedente.
+    // Before start it can only be the tail of the previous recording.
     onStop() {
-      if (phase === 'apertura') return
+      if (phase === 'opening') return
       stats.stopped = true
-      end('sistema')
+      end('system')
     }
   }
 
-  // Se il registratore dà errore si riprova una volta sola, con uno nuovo.
+  // If the recorder errors, retry just once, with a new one.
   function start() {
-    let step = 'crea'
+    let step = 'create'
     try {
       if (!mic) connect()
-      step = 'formato'
+      step = 'format'
       mic.setFormat(codec.OPUS, { target_file: 'data://' + file })
-      step = 'avvio'
+      step = 'start'
       mic.start()
     } catch (error) {
       drop()
@@ -196,30 +196,30 @@ export function record({ onStart, onTick, onStop, onEnd }) {
       stats.error = step + ': ' + String(error && error.message || error).replace(/[^\w .:,/-]/g, '').slice(0, 60)
       if (again) timer = setTimeout(start, 500)
       else {
-        stats.end = 'negato'
+        stats.end = 'denied'
         finished()
       }
       return
     }
-    // START può essere già arrivato, anche con un rifiuto.
+    // START may have already arrived, even with a refusal.
     if (!stats.end) timer = setTimeout(tick, poll)
   }
   open = true
   start()
 
   return {
-    // Un tocco nel primo secondo è quasi sempre quello che ha aperto la schermata.
+    // A tap in the first second is almost always the one that opened the screen.
     finish() {
-      if (phase === 'registra' && Date.now() - opened >= shortest) end('tocco')
+      if (phase === 'recording' && Date.now() - opened >= shortest) end('touch')
     },
     cancel() {
       onEnd = forget
-      if (phase === 'chiusa') forget()
-      else end('annullata')
+      if (phase === 'closed') forget()
+      else end('cancelled')
     },
-    // L'app si chiude: niente timer, il microfono va lasciato subito.
+    // The app is closing: no timers, the microphone must be released right away.
     release() {
-      if (phase !== 'chiusa') {
+      if (phase !== 'closed') {
         halt()
         close()
       }
@@ -230,7 +230,7 @@ export function record({ onStart, onTick, onStop, onEnd }) {
 
 const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
 
-// Zepp non garantisce Buffer né btoa.
+// Zepp does not guarantee Buffer or btoa.
 export function base64(bytes) {
   let text = ''
   for (let i = 0; i < bytes.length; i += 3) {
@@ -241,8 +241,8 @@ export function base64(bytes) {
   return text
 }
 
-// Manda il file un pezzo alla volta, anche mentre cresce. Il Mac risponde da
-// quale byte continuare, quindi un pezzo perso o ripetuto si corregge da solo.
+// Sends the file one piece at a time, even while it grows. The Mac replies with
+// which byte to continue from, so a lost or repeated piece corrects itself.
 export function sender({ request, onText, onFail }) {
   const take = Date.now().toString(36)
   let sent = 0
@@ -255,7 +255,7 @@ export function sender({ request, onText, onFail }) {
   let closed = false
   let total, stats, timer, answer
 
-  // Un errore può arrivare a ripresa aperta: si mostra solo alla fine.
+  // An error can arrive while recording is still open: show it only at the end.
   function reply() {
     closed = true
     onText(answer.text, answer.error)
@@ -285,8 +285,8 @@ export function sender({ request, onText, onFail }) {
       }
       if (!result || result.state !== 'audio') return failed(result && result.error)
       const waiting = end && result.next === total
-      // Il ponte ha dimenticato la ripresa: i pezzi rimandati contano di nuovo
-      // come progressi, ma poche volte, altrimenti non si finirebbe mai.
+      // The bridge forgot the recording: resent pieces count as progress again,
+      // but only a few times, otherwise it would never end.
       if (!waiting && result.next < sent && restarts++ < 3) best = result.next
       sent = waiting ? sent : result.next
       if (sent > best || waiting) tries = 0
@@ -296,7 +296,7 @@ export function sender({ request, onText, onFail }) {
     }), done(() => failed()))
   }
 
-  // Durante la ripresa si ritenta con calma; dopo, al secondo errore si avvisa.
+  // During recording retry calmly; afterwards, warn at the second error.
   function failed(error) {
     if (stats && ++tries >= 2) {
       tries = restarts = 0
